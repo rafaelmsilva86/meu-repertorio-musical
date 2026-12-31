@@ -31,3 +31,7 @@ Auditoria de entrada em 31/12/2026. Cada linha define o componente e a evidênci
 |26|Testes|executar, corrigir e repetir|
 |27|Integridade|identificar pendências e limitações|
 |28|Entrega|relatório e instruções com links comprovados|
+|29|Seletor de músicas deslizante|Filtrar por gênero, artista, dificuldade, época e favoritas. Sortear dentro dos resultados|
+|30|Voltar em telas e janelas|Percorrer as oito categorias. Conferir filtros, rolagem e retorno a partir da ficha e do mapa|
+|31|Redesenho e disco animado|Revisar capturas, medir rotação e pausa e testar redução de movimento|
+|32|Manter repertório|Comparar os cinco arquivos de catálogo com a última versão publicada|

@@ -13,3 +13,4 @@ Fluxos de edição, prática, PWA e backup integrados. Testes pendentes.
 Repositório público exclusivo criado em main. Testes locais repetidos no subdiretório /meu-repertorio-musical/. 
 
 GitHub Pages ativado na raiz da branch main. Implantação e reabertura HTTPS confirmadas. Busca, ficha e teclado verificados em produção. Ver AUDITORIA.md para os resultados e as verificações que exigem o aparelho físico.
+Revisão visual. Seletor, retorno de navegação e disco animado. Catálogo preservado. Testes locais descritos em AUDITORIA.md.

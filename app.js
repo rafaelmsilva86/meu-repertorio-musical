@@ -1,6 +1,9 @@
 'use strict'
 const $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 const icons={
+back:'M20 12H4m7-7-7 7 7 7',
+right:'M9 6l6 6-6 6',
+pause:'M8 6v12m8-12v12',
 out:'M6 18L18 6M7 6h11v11',
 logo:'M3 10v4M7 6v12M12 3v18M17 7v10M21 10v4',
 home:'M3 10L12 3l9 7v11h-6v-7H9v7H3z',
@@ -33,48 +36,142 @@ function theme(){let d=document.documentElement;d.dataset.theme=state.theme;d.da
 function all(){return [...base.map(x=>state.edits[x.id]||x),...Object.values(state.edits).filter(x=>x.id.startsWith('u'))].filter(x=>!state.deleted.includes(x.id))}
 const get=id=>all().find(x=>x.id===id),meta=id=>state.meta[id]||{},listOf=k=>[...new Set(all().map(x=>x[k]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt'))
 const cleanFilter=()=>({q:'',g:'Todas',sub:'Todas',level:'Todas',era:'Todas',sort:'Seleção',status:'Todas',limit:24})
-let f=cleanFilter()
-function popup(title,body){
+let f=cleanFilter(),quick=null,lastPanel='',returnSong=false
+const routeKey='repertorio-v2'
+history.scrollRestoration='manual'
+const snapshot=()=>({app:routeKey,page,f,scroll:scrollY,options:!!main.querySelector('details[open]')})
+function back(){
+ if(history.state?.app===routeKey&&history.state.depth>0)history.back()
+ else go(0)
+}
+function go(n,filter={}){
+ let depth=history.state?.depth||0
+ if(n!==page){
+  history.replaceState({...snapshot(),depth},'')
+  history.pushState({app:routeKey,depth:depth+1,page:n,f:{...cleanFilter(),...filter}},'')
+ }
+ modal.close();page=n;f={...cleanFilter(),...filter};render();window.scrollTo(0,0);main.focus({preventScroll:true})
+}
+window.addEventListener('popstate',e=>{
+ modal.close()
+ let route=e.state
+ page=route?.app===routeKey?route.page:0
+ f={...cleanFilter(),...route?.f}
+ render()
+ if(route?.options&&main.querySelector('details'))main.querySelector('details').open=true
+ window.scrollTo(0,route?.scroll||0);main.focus({preventScroll:true})
+})
+function popup(title,body,panel='other'){
  stopMic()
- modal.innerHTML='<div class="heading"><h2 id="modalTitle">'+esc(title)+'</h2>'+button('close','Fechar','icon','x')+'</div><div class="inside">'+body+'</div>'
+ if(!modal.open){quick=null;returnSong=false}
+ returnSong=lastPanel==='song'&&modal.open&&panel==='other'
+ lastPanel=panel
+ modal.dataset.panel=panel
+ modal.innerHTML='<div class="heading">'+button('up','Voltar','back','back')+'<h2 id="modalTitle">'+esc(title)+'</h2>'+button('close','Fechar','icon','x')+'</div><div class="inside">'+body+'</div>'
  if(!modal.open)modal.showModal()
  modal.scrollTop=0
  modal.querySelector('button').focus({preventScroll:true})
 }
-modal.onclose=()=>{if(!modal.open)stopMic()}
+function up(){
+ if(returnSong&&get(selected))song(selected)
+ else if(lastPanel==='song'&&quick)picker(true)
+ else modal.close()
+}
+modal.oncancel=e=>{e.preventDefault();up()}
+modal.onclose=()=>{if(!modal.open){stopMic();quick=null;returnSong=false;lastPanel=''}}
 function render(){
  theme()
- $('header').innerHTML='<div class="row"><em>'+icon('logo')+'</em><strong>Meu Repertório<br>Musical <em>PRO</em></strong></div><div class="row">'+button('add','Adicionar música','icon','plus')+button('settings','Preferências e backup','icon','settings')+'</div>'
+ $('header').innerHTML=(page?button('back','Voltar','back','back'):'<div class="brand"><span>'+icon('logo')+'</span><strong>Meu Repertório <br>Musical <em>PRO</em></strong></div>')+
+ '<div class="tools">'+(page?button('picker','Escolher música','icon','search'):'')+button('add','Adicionar música','icon','plus')+button('settings','Preferências e backup','icon','settings')+'</div>'
  $('nav').innerHTML=['Início','Músicas','Karaokê','Favoritos','Voz'].map((t,i)=>'<button data-do="go:'+i+'" '+(page===i?'aria-current="page"':'')+'>'+icon(symbols[i])+t+'</button>').join('')
  if(page===0)home()
  else if(page<=3)catalog()
  else if(page===4)voice()
  else historyView()
 }
-function go(n,filter={}){
- modal.close();page=n;f={...cleanFilter(),...filter};render();window.scrollTo(0,0);main.focus()
-}
 const search=()=>'<div class="search">'+icon('search')+'<input aria-label="Pesquisar música ou artista" name="q" placeholder="Música ou artista" type="search" value="'+esc(f.q)+'"></div>'
+const motion=matchMedia('(prefers-reduced-motion: reduce)')
+let paused=false
+function setSpin(){
+ const disc=$('.turntable')
+ if(!disc)return
+ let still=paused||state.reduce||motion.matches
+ disc.classList.toggle('paused',still)
+ disc.disabled=state.reduce||motion.matches
+ disc.setAttribute('aria-label',disc.disabled?'Disco parado por preferência de movimento':(still?'Girar disco':'Pausar disco'))
+ disc.querySelector('.spinControl').innerHTML=icon(still?'play':'pause')
+}
+motion.addEventListener('change',setSpin)
 function home(){
  let rows=all(),last=state.logs.find(x=>get(x.id))
- main.innerHTML=search()+'<section class="hero"><small>Meu catálogo</small><div><em class="count">'+rows.length+'</em> músicas</div><div class="summary">'+rows.filter(x=>meta(x.id).fav).length+' favoritas · '+new Set(state.logs.map(x=>x.id)).size+' praticadas</div>'+button('random','Sortear música','primary','shuffle')+'</section>'+
- (last?button('song:'+last.id,'Continuar · '+last.title,'full','play'):'')+
- '<div class="actions">'+button('go:1','Ver repertório','','music')+button('add','Adicionar','','plus')+'</div><div class="shortcuts">'+[2,3,4,5].map(n=>button('go:'+n,pages[n],'',symbols[n])).join('')+'</div><h2>Categorias musicais</h2><div class="cats">'+[...new Set([...categories,...listOf('g')])].map((g,i)=>'<button data-do="cat:'+esc(g)+'"><span class="heading">'+icon(['disc','music','mic','logo'][i%4])+'<em>'+rows.filter(x=>x.g===g).length+'</em></span>'+esc(g)+'</button>').join('')+'</div>'
+ const favorites=rows.filter(x=>meta(x.id).fav).length,practiced=new Set(state.logs.map(x=>x.id)).size
+ main.innerHTML='<section class="hero">'+
+ '<button class="turntable" data-do="spin"><span class="vinyl"><span class="label">'+icon('logo')+'</span></span><span class="spinControl"></span></button>'+
+ '<div class="stats"><small>Meu catálogo</small><div><em class="count">'+rows.length+'</em> músicas</div><p class="summary"><span>'+favorites+(favorites===1?' favorita':' favoritas')+'</span><span>'+practiced+(practiced===1?' praticada':' praticadas')+'</span></p></div>'+
+ '<div class="heroActions">'+button('picker','Escolher música','primary','search')+button('random','Sortear','shuffle','shuffle')+'</div></section>'+
+ (last?button('song:'+last.id,'Continuar · '+last.title,'full resume','play'):'')+
+ '<div class="shortcuts">'+[2,3,4,5].map(n=>'<button data-do="go:'+n+'" aria-label="'+pages[n]+'"><span>'+icon(symbols[n])+'</span>'+['Karaokê','Favoritos','Minha voz','Evolução'][n-2]+'</button>').join('')+'</div>'+
+ '<div class="heading sectionTitle"><h2>Categorias</h2>'+button('go:1','Ver todas','link','right')+'</div>'+
+ '<div class="cats">'+[...new Set([...categories,...listOf('g')])].map((g,i)=>'<button data-do="cat:'+esc(g)+'"><canvas width="480" height="230" aria-hidden="true"></canvas><b>'+esc(g)+'</b><span>'+rows.filter(x=>x.g===g).length+' músicas</span>'+icon('right')+'</button>').join('')+'</div>'
+ setSpin()
+ main.querySelectorAll('.cats canvas').forEach(drawWave)
 }
+// Tramas instrumentais desenhadas uma única vez por categoria.
+function drawWave(el,i){
+ const c=el.getContext('2d'),hue=[23,39,10,32,44,16,29,7][i%8]
+ const phase=i*1.72
+ for(let j=0;j<32;j++){
+  c.beginPath()
+  c.strokeStyle='hsla('+hue+',92%,'+(59+12*Math.sin(j/6+phase))+'%,'+(.9-j*.018)+')'
+  c.lineWidth=1.8
+  for(let x=0;x<=480;x+=3){
+   const t=x/480,amp=28+50*t
+   let y=180-55*t+amp*Math.sin(t*6.6+phase+j*.045)+j*2.6+30*Math.sin(phase+2*t+j*.09)
+   c.lineTo(x,y)
+  }
+  c.stroke()
+ }
+}
+function picker(restore=false){
+ const chosen=restore&&quick?quick:{...cleanFilter(),g:page>0&&page<=3?f.g:'Todas',level:page>0&&page<=3?f.level:'Todas',era:page>0&&page<=3?f.era:'Todas',q:page>0&&page<=3?f.q:'',status:page===3?'Favoritas':'Todas',scroll:0}
+ popup('Escolher música','<div class="quickhead"><div class="search">'+icon('search')+'<input name="q" type="search" aria-label="Buscar por música ou artista" placeholder="Música ou artista" value="'+esc(chosen.q)+'"></div>'+
+ sel('g','Categoria musical',['Todas',...listOf('g')],chosen.g)+
+ '<div class="cols">'+sel('level','Dificuldade',['Todas',...levels],chosen.level)+sel('era','Época',['Todas',...eras],chosen.era)+'</div>'+
+ '<div class="heading"><button type="button" data-do="onlyFav" aria-label="Só favoritas" aria-pressed="'+(chosen.status==='Favoritas')+'">'+icon('heart')+' Favoritas</button>'+button('resetPicker','Limpar filtros','link')+'</div></div>'+
+ '<div class="heading"><strong id="matches" aria-live="polite"></strong>'+button('pickRandom','Sortear','link','shuffle')+'</div><div id="quickList"></div>','picker')
+ quick=chosen
+ quickResults()
+ modal.scrollTop=chosen.scroll
+}
+function quickResults(){
+ const matches=matchesFor(quick,1)
+ $('#matches').innerHTML='<em>'+matches.length+'</em> '+(matches.length===1?'resultado':'resultados')
+ $('#quickList').innerHTML=matches.slice(0,quick.limit).map(x=>'<button class="hit" data-do="song:'+x.id+'"><span><b>'+esc(x.t)+'</b><small>'+esc(x.a)+'</small><span class="tag">'+esc(x.sub||x.g)+' · '+esc(x.level)+'</span></span>'+icon('right')+'</button>').join('')+
+ (matches.length>quick.limit?button('quickMore','Mostrar mais','full'):matches.length?'':'<p>Nenhuma música encontrada. Experimente limpar os filtros.</p>')
+ modal.querySelector('[data-do="pickRandom"]').disabled=!matches.length
+ modal.querySelectorAll('select').forEach(el=>el.classList.toggle('active',el.value!=='Todas'))
+}
+modal.addEventListener('input',e=>{
+ if(lastPanel!=='picker'||!['q','g','level','era'].includes(e.target.name))return
+ quick[e.target.name]=e.target.value
+ quick.limit=24;quickResults()
+})
+
 function catalog(){
- main.innerHTML='<h1>'+pages[page]+'</h1><p><em>'+all().length+'</em> músicas no catálogo</p>'+search()+
+ main.innerHTML='<h1>'+esc(page===1&&f.g!=='Todas'?f.g:pages[page])+'</h1><p class="note"><em>'+all().length+'</em> músicas no catálogo</p>'+search()+
  sel('g','Categoria musical',['Todas',...listOf('g')],f.g)+
  '<div class="cols">'+sel('level','Dificuldade',['Todas',...levels],f.level)+sel('era','Época',['Todas',...eras],f.era)+'</div>'+
  '<details '+(f.status!=='Todas'||f.sub!=='Todas'||f.sort!=='Seleção'?'open':'')+'><summary>Subcategoria, prática e ordem</summary>'+sel('sub','Subcategoria',['Todas',...listOf('sub')],f.sub)+sel('status','Mostrar',['Todas','Favoritas','Praticadas','Não praticadas'],f.status)+sel('sort','Ordenar por',['Seleção','Título','Artista','Dificuldade','Prática recente'],f.sort)+'</details>'+
  '<div class="heading"><strong id="total" aria-live="polite"></strong>'+button('clear','Limpar filtros')+'</div><div class="actions">'+button('random','Sortear','primary','shuffle')+button('add','Adicionar','','plus')+'</div><div id="tracks"></div>'
  results()
 }
-function filtered(){
+function filtered(){return matchesFor(f,page)}
+function matchesFor(f,page){
  let q=norm(f.q),recent=new Map()
  state.logs.forEach((x,i)=>{if(!recent.has(x.id))recent.set(x.id,i)})
  let arr=all().filter(x=>(page!==3||meta(x.id).fav)&&['g','sub','level','era'].every(k=>f[k]==='Todas'||x[k]===f[k])&&
  (f.status==='Todas'||(f.status==='Favoritas'?meta(x.id).fav:recent.has(x.id)===(f.status==='Praticadas')))&&
- norm([x.t,x.a,x.tags].join(' ')).includes(q))
+ norm([x.t,x.a,x.tags,x.g,x.sub].join(' ')).includes(q))
  let k=f.sort==='Artista'?'a':'t'
  if(f.sort!=='Seleção')arr.sort((x,y)=>f.sort==='Dificuldade'?((levels.indexOf(x.level)||4)-(levels.indexOf(y.level)||4)):f.sort==='Prática recente'?(recent.get(x.id)??1e8)-(recent.get(y.id)??1e8):x[k].localeCompare(y[k],'pt'))
  return arr
@@ -89,7 +186,7 @@ function results(){
 main.oninput=e=>{
  let el=e.target
  if(el.name==='q'&&page===0){go(1,{q:el.value});let s=$('[name=q]');s.focus();s.setSelectionRange(s.value.length,s.value.length);return}
- if(page>0&&page<=3&&el.name in f){f[el.name]=el.value;f.limit=24;results()}
+ if(page>0&&page<=3&&el.name in f){f[el.name]=el.value;f.limit=24;results();if(el.name==='g'&&page===1)main.querySelector('h1').textContent=f.g==='Todas'?pages[1]:f.g}
 }
 const actions=['Letra','Ouvir música','Cantar no karaokê']
 const area=(n,title,v)=>'<label>'+title+'<textarea name="'+n+'">'+esc(v)+'</textarea></label>'
@@ -99,6 +196,7 @@ function linkFor(x,j){let q=x.t+' '+x.a+[' letra vídeo (site:vagalume.com.br OR
 function form(kind,fields,label='Salvar'){return '<form data-kind="'+kind+'">'+fields+'<button class="primary full">'+label+'</button></form>'}
 function song(id){
  let x=get(id);if(!x)return
+ if(modal.open&&lastPanel==='picker')quick.scroll=modal.scrollTop
  selected=id
  let m=meta(id),last=state.logs.find(l=>l.id===id)
  popup('Ficha musical','<div class="row"><span class="avatar">'+esc(x.a.split(' ').slice(0,2).map(t=>t[0]).join('').toUpperCase())+'</span><div><h1>'+esc(x.t)+'</h1>'+esc(x.a)+'</div>'+heart(id)+'</div><p class="note">'+esc([x.g,x.sub,x.era,x.year].filter(Boolean).join(' · '))+'</p><p><em>'+esc(x.level)+'</em> · '+(x.level==='Não avaliada'?'sem avaliação':'estimativa geral')+'</p>'+
@@ -107,7 +205,7 @@ function song(id){
  (m.notes?'<p>'+esc(m.notes)+'</p>':'')+
  button('practice','Registrar prática','primary full')+'<div class="actions">'+button('personal','Meu tom e notas')+button('map','Mapa da voz')+'</div>'+
  '<details><summary>Versão e referências</summary><p>'+esc(x.version||'Versão não especificada')+' · Tom da versão: '+esc(x.key||'não informado')+'</p><p>'+esc(x.tags)+'</p><p class="note">Época aproximada. Confira a tonalidade na versão escolhida. Teste um trecho confortável sem imitar o timbre. Interrompa se sentir desconforto.</p>'+
- (x.source?'<a target="_blank" rel="noopener noreferrer" href="'+esc(x.source)+'">Ver fonte do catálogo</a>':'')+x.links.map((l,j)=>'<p class="note">'+actions[j]+' · '+esc(l.status)+' · '+esc(l.date||'sem conferência')+'</p>').join('')+'</details><div class="actions">'+button('edit','Editar')+button('delete','Excluir')+'</div>')
+ (x.source?'<a target="_blank" rel="noopener noreferrer" href="'+esc(x.source)+'">Ver fonte do catálogo</a>':'')+x.links.map((l,j)=>'<p class="note">'+actions[j]+' · '+esc(l.status)+' · '+esc(l.date||'sem conferência')+'</p>').join('')+'</details><div class="actions">'+button('edit','Editar')+button('delete','Excluir')+'</div>','song')
 }
 function edit(x={}){
  selected=x.id||''
@@ -262,14 +360,24 @@ modal.onsubmit=e=>{
  if(['min','max','low','high'].some((k,i)=>d[k]&&isNaN(a[i]))||a[0]>a[1]||a[2]>a[3]||a[2]<a[0]||a[3]>a[1]||a[3]<a[0]||a[2]>a[1])return alert('Confira as notas e os limites da extensão e do conforto.')
  state.voice=d
  }
- save();modal.close();render()
+ save();render()
  if(['edit','personal'].includes(kind))song(id)
- else toast('Dados atualizados')
+ else {modal.close();toast('Dados atualizados')}
 }
 document.addEventListener('click',e=>{
  let b=e.target.closest('[data-do]');if(!b)return
  let [cmd,...args]=b.dataset.do.split(':'),arg=args.join(':')
  switch(cmd){
+ case 'spin':paused=!paused;setSpin();break
+ case 'back':back();break
+ case 'up':up();break
+ case 'picker':picker();break
+ case 'quickMore':quick.limit+=24;quickResults();break
+ case 'onlyFav':quick.status=quick.status==='Todas'?'Favoritas':'Todas';b.setAttribute('aria-pressed',quick.status==='Favoritas');quick.limit=24;quickResults();break
+ case 'resetPicker':quick={...cleanFilter(),scroll:0};picker(true);break
+ case 'pickRandom':{
+  const a=matchesFor(quick,1);if(a.length)song(a[Math.floor(Math.random()*a.length)].id)
+  break}
  case 'go':go(+arg);break
  case 'cat':go(1,{g:arg});break
  case 'settings':settings();break
@@ -277,13 +385,13 @@ document.addEventListener('click',e=>{
  case 'edit':edit(get(selected));break
  case 'close':modal.close();break
  case 'song':song(arg);break
- case 'clear':go(page);break
+ case 'clear':f=cleanFilter();catalog();window.scrollTo(0,0);break
  case 'more':f.limit+=24;results();break
  case 'random':{
  let a=page===0?all():filtered();if(a.length>1)a=a.filter(x=>x.id!==selected)
  if(a.length)song(a[Math.floor(Math.random()*a.length)].id);else toast('Nenhuma música nesta seleção.')
  break}
- case 'fav':state.meta[arg]={...meta(arg),fav:!meta(arg).fav};save();if(page===0)home();else if(page<=3)results();if(modal.open)song(arg);break
+ case 'fav':state.meta[arg]={...meta(arg),fav:!meta(arg).fav};save();if(page===0)home();else if(page<=3)results();if(modal.open&&lastPanel==='song')song(arg);break
  case 'practice':practice();break
  case 'personal':popup('Meu tom e notas',form('personal',field('tone','Tom confortável',meta(selected).tone)+field('pitches','Minhas notas no teclado, como F3 G3',meta(selected).pitches)+area('notes','Observações',meta(selected).notes)));break
  case 'delete':if(confirm('Excluir esta música do catálogo? As práticas serão mantidas no histórico.')){state.deleted.push(selected);save();modal.close();render()}break
@@ -304,7 +412,9 @@ async function boot(){
  if(!base.length)throw Error()
  try{validate(state)}catch{state=structuredClone(defaults);blocked=true}
  render();if(blocked)alert('Armazenamento indisponível ou inválido. Use um backup válido para restaurar.')
- if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>toast('Cache offline indisponível.'))
+ if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>toast('Cache offline indisponível.'))
+ }
  }catch{main.innerHTML='<p>Não foi possível abrir o catálogo. Confira a conexão e recarregue a página.</p>'}
 }
 boot()

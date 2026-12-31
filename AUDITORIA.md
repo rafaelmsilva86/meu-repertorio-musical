@@ -32,3 +32,16 @@ Repositório público exclusivo criado em [GitHub](https://github.com/rafaelmsil
 ### Limites e continuidade
 
 A PWA está publicada. Permanecem a avaliação de uso físico no Android, instalação, teste acústico e conferência contínua dos destinos externos. A base não inclui as medidas pessoais do usuário. Para instalar, cadastrar músicas ou transferir os dados consulte o [guia](README.md).
+
+### Revisão de interface e navegação
+
+Testes locais com Chromium e toque emulado no caminho /meu-repertorio-musical/. A verificação do aparelho físico permanece pendente.
+
+|Matriz|Resultado observado antes da publicação|
+|---|---|
+|29|O seletor abriu com 500 faixas. A pesquisa sem acentos por Raça Negra, pagode, nível fácil e anos 1990 retornou quatro resultados. O sorteio manteve o artista. O filtro de favoritas sem registros mostrou zero.|
+|30|As oito categorias abriram o seletor no gênero correto e retornaram ao início. Meu Vaqueiro, Meu Peão abriu a ficha e o mapa. O retorno preservou a busca. A lista ampliada para 48 itens recuperou a posição.|
+|31|O teste mediu a mudança de rotação e a pausa. A preferência de movimento reduzido desativou o controle. Verificamos a largura da tela inicial e do seletor em 320, 360, 390, 412, 480, 600 e 1100 pixels CSS. Ajustamos os recuos da capa e o espaço entre disco e botões.|
+|32|Os cinco arquivos do catálogo permanecem idênticos aos da versão anterior. A atualização inclui duas fontes locais sob licença OFL. Não altera as chaves do armazenamento de dados pessoais.|
+
+Testes reproduzíveis em tests/navigation.py, tests/smoke.py e tests/contrast.py. A troca de versão do cache ocorre depois que todas as janelas da versão anterior forem fechadas.

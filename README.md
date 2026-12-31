@@ -7,6 +7,8 @@ PWA estática em português, sem servidor de dados. No GitHub Pages use a raiz d
 ## Celular
 No Chrome Android acesse o endereço HTTPS publicado, aguarde o carregamento e abra ⋮ → Adicionar à tela inicial → Instalar. Os nomes podem variar. Volte a abrir o aplicativo conectado antes do primeiro uso offline. Os três destinos externos precisam de internet.
 
+Toque em **Escolher música** ou na lupa. Use a busca e os filtros. Abra uma ficha e toque em **Voltar** para recuperar a lista. O X fecha a janela inteira. Toque no disco para pausar ou retomar a rotação. A preferência de redução de movimento do aplicativo ou do dispositivo desativa a rotação.
+
 Toque em +, digite música, artista e categoria e salve. É possível criar uma categoria digitando outro nome. Deixe os links em branco para gerar pesquisas. Use a ficha para editar, favoritar, configurar seu tom ou registrar prática. Em Voz, use C3 ou F#4 para as medidas. O detector compara uma voz isolada com a afinação de referência A4 = 440 Hz. A estabilidade é uma estimativa de curta duração.
 
 ## Dados
@@ -16,4 +18,4 @@ Em Preferências e backup, exporte o JSON antes de atualizar, reinstalar, trocar
 A base tem cinco lotes. Mantenha IDs estáveis. Para ampliar a base distribuída acrescente registros aos lotes existentes, atualize a versão no sw.js a cada alteração. Em um novo lote, acrescente seu caminho em app.js e sw.js. Para alterações individuais use o formulário. Edições locais têm prioridade sobre a base distribuída.
 
 ## Testes
-Em Linux com Python, Playwright e Chromium, inicie o servidor e rode `CHROMIUM=/caminho/do/chromium python tests/smoke.py` e `python tests/contrast.py`. O teste usa um contexto descartável. Leia MATRIZ.md, AUDITORIA.md e PROGRESS.md para o estado e as limitações.
+Em Linux com Python, Playwright e Chromium, inicie o servidor e rode `CHROMIUM=/caminho/do/chromium python tests/smoke.py`, `CHROMIUM=/caminho/do/chromium python tests/navigation.py http://127.0.0.1:8312/` e `python tests/contrast.py`. O teste usa um contexto descartável. Leia MATRIZ.md, AUDITORIA.md e PROGRESS.md para o estado e as limitações.

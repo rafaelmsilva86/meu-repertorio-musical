@@ -13,13 +13,13 @@ with sync_playwright() as pw:
  p.set_default_timeout(2500)
  err=[]
  p.on("pageerror",lambda x:err.append(str(x)))
- def snap(s):p.screenshot(path='/tmp/'+s+'.png')
+ def snap(s):p.wait_for_timeout(270);p.screenshot(path='/tmp/'+s+'.png')
  def tap(s):p.locator('[data-do="'+s+'"]').first.click()
  def fill(n,v):p.locator('dialog [name="'+n+'"]').fill(v)
  def sub():p.locator('dialog form button').click()
  def check():assert p.evaluate('document.documentElement.scrollWidth<=innerWidth') 
  p.goto(sys.argv[1] if len(sys.argv)>1 else 'http://127.0.0.1:8312/')
- p.wait_for_selector('.hero');snap('home');print('home ok',err)
+ p.wait_for_selector('.hero');p.evaluate('document.fonts.ready');snap('home');print('home ok',err)
  p.evaluate('navigator.serviceWorker.ready.then(()=>true)')
  p.context.set_offline(True);p.reload();p.wait_for_selector('.hero');print('offline ok');p.context.set_offline(False)
  for w in [320,360,390,412,1100]:
@@ -28,7 +28,7 @@ with sync_playwright() as pw:
    p.evaluate('go('+str(i)+')');check()
   print(w,'OK')
  p.set_viewport_size({'width':360,'height':800})
- p.evaluate('go(0)');p.locator('[name=q]').fill('raca negra')
+ p.evaluate('go(1)');p.locator('[name=q]').fill('raca negra')
  assert p.locator('.track').count()>0
  p.locator('[name=g]').select_option('Pagode e samba')
  p.locator('[name=level]').select_option('Fácil')
