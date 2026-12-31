@@ -18,6 +18,7 @@ export default {async fetch(req,env){
  if(!req.headers.get('Content-Type')?.includes('application/json'))return respond(415,{error:'Formato inválido.'},origin);
  if(Number(req.headers.get('Content-Length')||0)>1024)return respond(413,{error:'Requisição muito grande.'},origin);
  let body;try{const text=await req.text();if(text.length>1024)throw Error();body=JSON.parse(text)}catch{return respond(400,{error:'Requisição inválida.'},origin)}
+ if(body?.check===true)return respond(200,{ready:true,model:MODEL},origin);
  if(!body||body.authorized!==true||typeof body.videoId!=='string'||!/^[A-Za-z0-9_-]{11}$/.test(body.videoId))return respond(400,{error:'Vídeo público válido e autorização são obrigatórios.'},origin);
  try{
  const res=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},body:JSON.stringify({model:MODEL,store:false,input:[{type:'text',text:prompt},{type:'video',uri:'https://www.youtube.com/watch?v='+body.videoId}],response_format:{type:'text',mime_type:'application/json',schema}})});
@@ -26,7 +27,7 @@ export default {async fetch(req,env){
  let parsed;try{parsed=JSON.parse(out)}catch{return respond(502,{error:'A IA não retornou uma análise estruturada.'},origin)}
  if(!parsed||FIELDS.some(k=>typeof parsed[k]!=='string')||!Array.isArray(parsed.demands))return respond(502,{error:'Dados de análise incompletos.'},origin);
  const analysis={...Object.fromEntries(FIELDS.map(k=>[k,parsed[k].slice(0,k==='summary'?900:500)])),demands:[...new Set(parsed.demands.filter(k=>DEMANDS.includes(k)))]};
- if(!analysis.key&&!analysis.low&&!analysis.high&&!analysis.demands.length&&!analysis.attention)return respond(422,{error:'A IA não conseguiu determinar as exigências do vídeo. Faça análise manual ou tente outro vídeo autorizado.'},origin);
+ if(!['key','low','high','attention'].some(k=>analysis[k].trim())&&!analysis.demands.length)return respond(422,{error:'A IA não conseguiu determinar as exigências do vídeo. Faça análise manual ou tente outro vídeo autorizado.'},origin);
  return respond(200,{analysis,model:MODEL},origin);
  }catch{return respond(502,{error:'Não foi possível conectar ao Gemini.'},origin)}
 }};

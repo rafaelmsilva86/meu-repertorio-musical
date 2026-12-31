@@ -52,10 +52,11 @@ function plan(a,v,minutes){
  return unique.map((k,i)=>({id:k,...library[k],seconds:i===unique.length-1?total-part*(unique.length-1):part}));
 }
 let host,profile={},data,saveState,selected=null,prefill=null,view='overview',status='',busy=false,sessionToken='',sessionEndpoint='',workerUrl='',audio=null,mic=null,run=0,frame=0,toneTimer=0,activeId='',step=0,measures=[],countdown=null,interval=null;
-const newStore=()=>({items:[],endpoint:'',minutes:5});
+const SERVER='https://analise-musical.liveconexao.workers.dev/';
+const newStore=()=>({items:[],endpoint:SERVER,minutes:5});
 function cleanStore(s){
  if(!s||typeof s!=='object')return newStore();
- return {items:(Array.isArray(s.items)?s.items:[]).filter(x=>x&&typeof x==='object'&&/^[a-zA-Z0-9_-]{11}$/.test(x.id)).slice(0,150).map(x=>({id:x.id,title:bounded(x.title,150),songId:bounded(x.songId,80),date:bounded(x.date,35),analysis:x.analysis?normalize(x.analysis,x.analysis.source):null,done:Array.isArray(x.done)?x.done.filter(k=>Object.hasOwn(library,k)):[],minutes:[5,10,15].includes(x.minutes)?x.minutes:5,practice:Array.isArray(x.practice)?x.practice.slice(0,30).filter(p=>p&&typeof p==='object').map(p=>({date:bounded(p.date,35),comfort:bounded(p.comfort,60),notes:bounded(p.notes,300)})):[]})),endpoint:bounded(s.endpoint,300),minutes:[5,10,15].includes(s.minutes)?s.minutes:5};
+ return {items:(Array.isArray(s.items)?s.items:[]).filter(x=>x&&typeof x==='object'&&/^[a-zA-Z0-9_-]{11}$/.test(x.id)).slice(0,150).map(x=>({id:x.id,title:bounded(x.title,150),songId:bounded(x.songId,80),date:bounded(x.date,35),analysis:x.analysis?normalize(x.analysis,x.analysis.source):null,done:Array.isArray(x.done)?x.done.filter(k=>Object.hasOwn(library,k)):[],minutes:[5,10,15].includes(x.minutes)?x.minutes:5,practice:Array.isArray(x.practice)?x.practice.slice(0,30).filter(p=>p&&typeof p==='object').map(p=>({date:bounded(p.date,35),comfort:bounded(p.comfort,60),notes:bounded(p.notes,300)})):[]})),endpoint:SERVER,minutes:[5,10,15].includes(s.minutes)?s.minutes:5};
 }
 const persist=()=>saveState(data);
 const current=()=>data.items.find(x=>x.id===selected);
@@ -66,7 +67,7 @@ const textStatus=()=>status?'<p class="am-status" role="status">'+e(status)+'</p
 function pick(x){prefill=x||null;selected=null;view='overview'}
 function render(node,v,s,save){
  host=node;profile=v||{};data=cleanStore(s);saveState=save;
- workerUrl=endpoint(data.endpoint)||'';if(workerUrl!==sessionEndpoint){sessionToken='';sessionEndpoint=''}
+ workerUrl=SERVER;if(workerUrl!==sessionEndpoint){sessionToken='';sessionEndpoint=''}
  if(prefill&&!prefill.formOnly){const x=prefill;prefill=null;const found=data.items.find(i=>i.songId===x.id);if(found){selected=found.id;view='overview'}else{selected=null;view='overview';prefill={title:x.t+' · '+x.a,link:x.links?.find(l=>videoId(l.url))?.url||'',songId:x.id,formOnly:true}}}
  draw();
 }
@@ -78,7 +79,7 @@ function stop(){
 function draw(){
  stop();if(!host)return;let x=current();if(!x&&selected){selected=null;view='overview'}
  const base='<section class="am"><div class="am-head"><h1>Análise Musical</h1><p>Conheça as exigências do repertório, prepare a voz e pratique com feedback.</p></div>';
- const config='<details class="card am-config"><summary>Configurar IA</summary><form data-am-form="config">'+input('endpoint','Endereço HTTPS do servidor',data.endpoint,'url','placeholder="https://…workers.dev"')+input('token','Token privado de acesso','','password','autocomplete="off" placeholder="Somente nesta sessão"')+'<button class="primary full">Conectar</button></form><p class="note">'+(data.endpoint&&sessionToken?'Conexão configurada para esta sessão.':'A análise automática requer um servidor seguro do Gemini. Sem ele, o modo manual continua disponível.')+' Nunca coloque chaves do Gemini neste formulário ou no GitHub.</p></details>';
+ const config='<details class="card am-config"><summary>Configurar IA'+(sessionToken?' · conectada':'')+'</summary><p class="note">Servidor: '+e(new URL(SERVER).hostname)+'</p>'+(sessionToken?'<p>Conexão verificada nesta sessão.</p><div class="actions">'+controls('copyToken','Copiar token')+controls('showToken','Mostrar token')+controls('disconnect','Desconectar')+'</div><p class="note" role="status" data-am-copy></p>':'<form data-am-form="config">'+input('token','Token privado de acesso','','password','required autocomplete="current-password" autocapitalize="none" spellcheck="false" placeholder="Token do aplicativo"')+'<button class="primary full" '+(busy?'disabled':'')+'>Conectar</button></form>')+'<p class="note">Use apenas o token pessoal do aplicativo. Nunca informe a chave Gemini. O token não entra no backup. Guarde-o no seu gerenciador de senhas.</p></details>';
  if(!x){
  let p=prefill?.formOnly?prefill:{};
  host.innerHTML=base+'<div class="card"><h2>Nova música</h2><form data-am-form="add">'+input('title','Música / artista',p.title,'text','required maxlength="150"')+input('link','Link do YouTube',p.link,'url','required placeholder="https://www.youtube.com/watch?v=…"')+'<input type="hidden" name="songId" value="'+e(p.songId||'')+'"><button class="primary full">Adicionar à análise</button></form></div>'+textStatus()+config+'<h2>Minhas análises</h2>'+(data.items.length?data.items.map(i=>'<div class="card am-song"><div><b>'+e(i.title)+'</b><small>'+e(i.analysis?(i.analysis.source==='gemini'?'Estimativa Gemini':'Análise manual'):'Pendente de análise')+'</small></div><div class="actions">'+controls('open:'+i.id,'Abrir','primary')+controls('delete:'+i.id,'Remover')+'</div></div>').join(''):'<p>Nenhuma análise cadastrada.</p>')+'</section>';return;
@@ -96,7 +97,8 @@ function draw(){
  body+='<div class="card"><h2>Analisar com IA</h2><p class="note">Envie somente um vídeo público cujo uso para análise você esteja autorizado a realizar. A IA recebe o link, sem baixar ou publicar o áudio neste aplicativo.</p><form data-am-form="ai"><label class="am-check"><input type="checkbox" name="authorized" required>Tenho autorização para esta análise.</label><button class="primary full" '+(busy?'disabled':'')+'>'+(busy?'Analisando…':'Analisar'+(a?' novamente':''))+'</button></form>'+config+'</div><details class="card"><summary>Inserir dados manualmente (sem IA)</summary><form data-am-form="manual">'+input('key','Tom (cifra)',a?.key)+input('low','Nota grave (ex.: C3)',a?.low)+input('high','Nota aguda (ex.: G4)',a?.high)+input('tessituraLow','Tessitura grave (opcional)',a?.tessituraLow)+input('tessituraHigh','Tessitura aguda (opcional)',a?.tessituraHigh)+fieldArea('attention','Principal dificuldade',a?.attention)+fieldArea('summary','Observações',a?.summary)+'<fieldset><legend>Exigências observadas</legend>'+Object.entries(demands).map(([id,l])=>'<label class="am-check"><input type="checkbox" name="demand" value="'+id+'" '+(a?.demands.includes(id)?'checked':'')+'>'+e(l)+'</label>').join('')+'</fieldset><button class="primary full">Salvar análise manual</button></form></details>';
  }
  if(view==='train'){
- if(!a)body+='<div class="card"><p>Faça a análise automática ou insira dados manualmente para obter o treino direcionado.</p>'+controls('tab:analysis','Inserir dados','primary')+'</div>';
+ if(withoutEvidence(a))body+='<div class="card"><h2>Sem dados de canto suficientes</h2><p>Não foi possível montar um treino vocal para esse vídeo. Confira os dados ou escolha uma gravação com canto claro.</p>'+controls('tab:analysis','Ver dados','primary')+'</div>';
+ else if(!a)body+='<div class="card"><p>Faça a análise automática ou insira dados manualmente para obter o treino direcionado.</p>'+controls('tab:analysis','Inserir dados','primary')+'</div>';
  else{
  const p=plan(a,profile,x.minutes); const total=p.filter(item=>x.done.includes(item.id)).length;
  body+='<div class="card"><h2>Preparação da voz</h2><p>'+total+' de '+p.length+' exercícios concluídos</p><progress max="'+p.length+'" value="'+total+'"></progress><div class="am-tabs">'+[5,10,15].map(n=>'<button data-am="minutes:'+n+'" type="button" aria-pressed="'+(n===x.minutes)+'">'+n+' min</button>').join('')+'</div>'+(profile.low&&profile.high?'':'<p class="note">Registre sua região confortável em Minha Voz antes de usar as referências sonoras.</p>')+controls('reset','Reiniciar treino')+'</div>'+p.map(item=>'<article class="card am-ex"><small>'+e(item.phase)+' · '+Math.floor(item.seconds/60)+'m '+item.seconds%60+'s</small><h3>'+e(item.name)+'</h3><p>'+e(item.how)+'</p><details><summary>Por que praticar?</summary><p>'+e(item.why)+'</p></details><div class="actions">'+controls('exercise:'+item.id,'Praticar','primary')+controls('done:'+item.id,x.done.includes(item.id)?'Concluído ✓':'Marcar concluído')+'</div><div data-am-ex="'+item.id+'"></div></article>').join('')+'<div class="card"><h2>Como foi a transferência?</h2><form data-am-form="practice"><label>Conforto<select name="comfort"><option>Confortável</option><option>Parcialmente confortável</option><option>Desconfortável</option></select></label>'+fieldArea('notes','Anotações')+'<button class="primary full">Registrar prática</button></form><p class="note">Se houver desconforto, interrompa a emissão e reveja o exercício com seu professor.</p>'+x.practice.slice(0,5).map(p=>'<p class="note">'+e(p.date.slice(0,10))+' · '+e(p.comfort)+' · '+e(p.notes)+'</p>').join('')+'</div>';
@@ -130,7 +132,14 @@ async function listen(){
 }
 function changeStep(){let it=active();if(!it)return;let ns=targetNotes(it);if(!ns.length)return;stopCapture();step=(step+1)%ns.length;let box=host.querySelector('[data-am-ex="'+activeId+'"]');box.querySelector('[data-am-note]').textContent=note(ns[step]);box.querySelector('output').textContent='Ouça a nova referência.'}
 function setStatus(msg){status=msg;draw()}
-function endpoint(value){try{let u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.search&&!u.hash?u.href:null}catch{return null}}
+function withoutEvidence(a){return !!a&&a.source==='gemini'&&!a.demands.length&&!(a.low&&a.high)&&!(a.tessituraLow&&a.tessituraHigh)}
+function failureMessage(err){
+ const msg=bounded(err.message,250);
+ if(err.name==='TimeoutError'||err.name==='AbortError')return 'O tempo de espera terminou. Tente novamente em alguns minutos.';
+ if(/HTTP 50[234]/.test(msg))return 'Gemini temporariamente indisponível. Tente novamente em alguns minutos.';
+ if(err instanceof TypeError)return 'Sem conexão com o servidor. Verifique a internet e tente novamente.';
+ return msg||'Não foi possível concluir a solicitação.';
+}
 async function submit(form){
  let fd=new FormData(form),kind=form.dataset.amForm,x=current();
  if(kind==='add'){
@@ -138,7 +147,18 @@ async function submit(form){
  let existing=data.items.find(i=>i.id===id);if(!existing){data.items.unshift({id,title,songId:bounded(fd.get('songId'),80),date:new Date().toISOString(),analysis:null,done:[],minutes:data.minutes,practice:[]});if(!persist())return}prefill=null;selected=id;view='overview';setStatus('Música adicionada.');return;
  }
  if(kind==='config'){
- let u=endpoint(fd.get('endpoint')),token=String(fd.get('token')||'').trim();if(!u||!token){setStatus('Informe servidor HTTPS e token privado.');return}data.endpoint=u;workerUrl=u;sessionEndpoint=u;sessionToken=token;persist();setStatus('Configuração salva. A conexão será verificada na primeira análise.');return;
+ if(busy)return;
+ const token=String(fd.get('token')||'').trim();
+ if(!/^[a-f0-9]{64}$/.test(token)){setStatus('Confira o token de 64 caracteres do aplicativo. Não use a chave Gemini.');return}
+ busy=true;form.querySelector('button').disabled=true;
+ try{
+  const response=await fetch(SERVER,{method:'POST',redirect:'error',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({check:true}),signal:AbortSignal.timeout(20000)});
+  const result=await response.json();
+  if(!response.ok||result.ready!==true)throw Error(bounded(result.error,180)||'O servidor não confirmou a conexão.');
+  sessionToken=token;workerUrl=sessionEndpoint=SERVER;
+  status='Servidor conectado. Você já pode analisar um vídeo autorizado.';
+ }catch(err){status='Falha na conexão: '+failureMessage(err)}
+ finally{busy=false;if(host?.querySelector('.am'))draw()}return;
  }
  if(!x)return;
  if(kind==='manual'){
@@ -148,19 +168,31 @@ async function submit(form){
  }
  if(kind==='practice'){x.practice.unshift({date:new Date().toISOString(),comfort:bounded(fd.get('comfort'),60),notes:bounded(fd.get('notes'),300)});x.practice=x.practice.slice(0,30);persist();setStatus('Prática registrada.');return}
  if(kind==='ai'){
- if(busy)return;if(!workerUrl||!sessionToken||workerUrl!==sessionEndpoint){setStatus('Configure o servidor seguro e o token privado antes de analisar.');return}
+ if(busy)return;if(!workerUrl||!sessionToken||workerUrl!==sessionEndpoint){setStatus('Abra Configurar IA e conecte seu token pessoal antes de analisar.');return}
  if(fd.get('authorized')===null){setStatus('Confirme que possui autorização para análise.');return}
  busy=true;let targetId=x.id;status='Enviando link à IA. Aguarde…';draw();
- try{const response=await fetch(workerUrl,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+sessionToken},body:JSON.stringify({videoId:targetId,authorized:true}),signal:AbortSignal.timeout(120000)});
+ try{const response=await fetch(SERVER,{method:'POST',redirect:'error',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json','Authorization':'Bearer '+sessionToken},body:JSON.stringify({videoId:targetId,authorized:true}),signal:AbortSignal.timeout(120000)});
  let json;try{json=await response.json()}catch{throw Error('Servidor retornou uma resposta inválida.')}
  if(!response.ok)throw Error(bounded(json.error,220)||'Falha na análise. Verifique o servidor.');
  if(!json.analysis)throw Error('O servidor não retornou dados de análise.');
  const item=data.items.find(i=>i.id===targetId);if(item){item.analysis=normalize(json.analysis,'gemini');item.done=[];persist();}
- status='Estimativa concluída. Confira os dados antes de treinar.';
- }catch(err){status='Análise não concluída: '+bounded(err.message,250)}finally{busy=false;if(host?.querySelector('.am'))draw()}
+ status=withoutEvidence(item?.analysis)?'Sem dados de canto suficientes. Treino não gerado.':'Estimativa concluída. Confira os dados antes de treinar.';
+ }catch(err){status='Análise não concluída: '+failureMessage(err)}finally{busy=false;if(host?.querySelector('.am'))draw()}
  }
 }
 function click(cmd){
+ if(cmd==='disconnect'){sessionToken='';sessionEndpoint='';setStatus('Acesso encerrado nesta sessão.');return}
+ if(cmd==='showToken'&&sessionToken){
+  const out=host.querySelector('[data-am-copy]');
+  out.style.overflowWrap='anywhere';out.style.userSelect='text';
+  out.textContent=out.textContent===sessionToken?'':sessionToken;
+  setTimeout(()=>{if(out.isConnected)out.textContent=''},30000);return
+ }
+ if(cmd==='copyToken'&&sessionToken){
+  const out=host.querySelector('[data-am-copy]');
+  if(!navigator.clipboard?.writeText){out.textContent='Cópia indisponível neste navegador.';return}
+  navigator.clipboard.writeText(sessionToken).then(()=>{out.textContent='Token copiado. Salve-o em local privado.'},()=>{out.textContent='Autorize a cópia no navegador.'});return
+ }
  let [action,arg]=cmd.split(':'),x=current();if(action==='open'){selected=arg;view='overview';status='';draw();return}
  if(action==='list'){selected=null;view='overview';status='';draw();return}
  if(action==='delete'){if(confirm('Remover somente esta análise? A música do repertório será preservada.')){data.items=data.items.filter(i=>i.id!==arg);persist();draw()}return}

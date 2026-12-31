@@ -1,12 +1,12 @@
-# Análise Musical – integração opcional
-O módulo local funciona sem API: cadastre um link público (não é baixado), informe dados estimados manualmente e gere uma preparação original por regras, marque conclusões e registre o conforto. As referências de notas e o detector de afinação processam apenas a sua voz, no navegador. Use as medidas de conforto cadastradas em Minha Voz. Use fones e não force a emissão. O afinador não diagnostica técnica vocal.
+# Análise Musical
 
-## Ativar análise automática sem custo adicional
-1. Abra https://aistudio.google.com/apikey e crie uma chave em um projeto elegível **Free tier**, sem vincular faturamento. Confira a disponibilidade do modelo em https://aistudio.google.com/rate-limit. Não ative créditos, cobrança ou recarga automática.
-2. No Cloudflare Workers, crie um Worker no plano Free e utilize o conteúdo de `integrations/gemini-worker.js` como código do Worker. Não é necessário mudar o GitHub Pages.
-3. Configure as variáveis privadas: `GEMINI_API_KEY` com a chave, `ACCESS_TOKEN` com um token aleatório de pelo menos 24 caracteres e `FREE_TIER_ONLY` com o valor literal `true` somente depois de verificar que a conta Gemini é gratuita. O marcador não consulta o faturamento; a ausência de plano pago deve ser confirmada e mantida pelo titular. Não grave segredos em repositório, URL, ou histórico de chat.
-4. Publique o Worker. No módulo Análise Musical, abra **Configurar IA**, informe a URL HTTPS do Worker e o token privado. O token permanece apenas na memória da sessão; a chave Gemini fica exclusivamente no servidor. O servidor restringe a origem ao GitHub Pages deste repositório e exige autenticação.
-5. Adicione um vídeo público cujo uso para análise esteja autorizado e confirme a autorização. O Worker usa a API oficial de entrada por URL do Gemini; não baixa ou separa áudio, não gera transcrição, partitura ou melodia. Valide o resultado como estimativa. Erros de quota, autorização, formato e conectividade não produzem resultados fictícios.
-6. O servidor foi preparado, mas a análise real requer a chave e um Worker publicados pelo titular. Em caso de quota, não há mudança automática para plano pago.
+Em **Análise Musical > Configurar IA**, use somente o token pessoal do aplicativo (64 caracteres). O servidor de produção já está definido no código. Não cole a chave do Google. A verificação da conexão consulta o Worker sem gastar a cota do Gemini. O token fica em memória durante a sessão, fora de backups e URLs. Em uma sessão conectada, guarde-o em seu gerenciador de senhas antes de fechar a página. Para revogar o acesso ou recuperar um token perdido, substitua ACCESS_TOKEN nos segredos do Worker por um novo valor aleatório de 32 bytes codificado como 64 dígitos hexadecimais minúsculos.
 
-Documentação: https://aistudio.google.com/docs/video-understanding ; https://aistudio.google.com/docs/pricing ; https://developers.cloudflare.com/workers/configuration/secrets/
+Adicione título e link de um vídeo público que você tenha autorização para analisar. Confirme a autorização e toque em Analisar. O serviço envia o link ao Gemini para descrever demandas vocais, sem baixar áudio, gerar letra ou transcrever a melodia. O serviço gratuito pode usar dados para melhoria de produtos. Não use conteúdo confidencial. A voz captada pelo afinador é processada no navegador.
+
+Os resultados são estimativas. Confira os dados antes de usar o treino. Sem faixa vocal ou demandas identificadas pelo Gemini, a tela de treino avisa que os dados são insuficientes. Para sugestões de transposição, cadastre a região confortável em Minha Voz. O modo manual funciona sem a integração.
+
+## Administração
+O código de produção está em `integrations/gemini-worker.js`. Use o plano Workers Free. Configure GEMINI_API_KEY e ACCESS_TOKEN como segredos criptografados em produção. Configure FREE_TIER_ONLY=true somente depois de confirmar o plano gratuito do projeto no AI Studio. A variável não consulta faturamento. Mantenha o projeto sem faturamento e não ative recarga ou upgrade. O código não muda para plano pago quando a cota termina. Alterações nesse arquivo precisam de implantação separada no Worker.
+
+Documentação [Gemini](https://aistudio.google.com/docs/video-understanding), [preços](https://aistudio.google.com/docs/pricing) e [segredos do Worker](https://developers.cloudflare.com/workers/configuration/secrets/).
