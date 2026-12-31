@@ -1,12 +1,17 @@
 # Análise Musical
 
-Em **Análise Musical > Configurar IA**, use somente o token pessoal do aplicativo (64 caracteres). O servidor de produção já está definido no código. Não cole a chave do Google. A verificação da conexão consulta o Worker sem gastar a cota do Gemini. O token fica em memória durante a sessão, fora de backups e URLs. Em uma sessão conectada, guarde-o em seu gerenciador de senhas antes de fechar a página. Para revogar o acesso ou recuperar um token perdido, substitua ACCESS_TOKEN nos segredos do Worker por um novo valor aleatório de 32 bytes codificado como 64 dígitos hexadecimais minúsculos.
+[Abra o aplicativo](https://rafaelmsilva86.github.io/meu-repertorio-musical/#analise), cole um link público autorizado do YouTube e toque em **Analisar**. Na primeira vez, entre com a conta do proprietário no GitHub. O app retoma a análise automaticamente. A sessão vale por até 90 dias neste navegador. Para encerrar a sessão local, use **Sair neste aparelho**.
 
-Adicione título e link de um vídeo público que você tenha autorização para analisar. Confirme a autorização e toque em Analisar. O serviço envia o link ao Gemini para descrever demandas vocais, sem baixar áudio, gerar letra ou transcrever a melodia. O serviço gratuito pode usar dados para melhoria de produtos. Não use conteúdo confidencial. A voz captada pelo afinador é processada no navegador.
+Para repetir um treino, abra o resultado salvo. Colar o mesmo vídeo abre os dados existentes no aparelho. **Analisar novamente** usa a cota e, em caso de sucesso, reinicia a lista de exercícios da música. O título vem dos metadados públicos do YouTube quando disponíveis.
 
-Os resultados são estimativas. Confira os dados antes de usar o treino. Sem faixa vocal ou demandas identificadas pelo Gemini, a tela de treino avisa que os dados são insuficientes. Para sugestões de transposição, cadastre a região confortável em Minha Voz. O modo manual funciona sem a integração.
+## Privacidade e cota
+
+O servidor envia o endereço do vídeo ao Gemini para estimar as exigências vocais. O aplicativo não baixa o áudio nem transcreve a melodia. O serviço gratuito pode usar dados para melhorar produtos. Use apenas vídeos autorizados e sem conteúdo confidencial. O microfone do afinador é processado no navegador.
+
+O treino é gerado localmente. Sem evidência suficiente de canto, ele fica indisponível. As notas e a tonalidade são estimativas. Confira os dados antes de treinar e registre sua região confortável em Minha Voz. É possível inserir os dados manualmente.
 
 ## Administração
-O código de produção está em `integrations/gemini-worker.js`. Use o plano Workers Free. Configure GEMINI_API_KEY e ACCESS_TOKEN como segredos criptografados em produção. Configure FREE_TIER_ONLY=true somente depois de confirmar o plano gratuito do projeto no AI Studio. A variável não consulta faturamento. Mantenha o projeto sem faturamento e não ative recarga ou upgrade. O código não muda para plano pago quando a cota termina. Alterações nesse arquivo precisam de implantação separada no Worker.
 
-Documentação [Gemini](https://aistudio.google.com/docs/video-understanding), [preços](https://aistudio.google.com/docs/pricing) e [segredos do Worker](https://developers.cloudflare.com/workers/configuration/secrets/).
+O Worker de produção usa o código em `integrations/gemini-worker.js` e os segredos criptografados GEMINI_API_KEY, GITHUB_CLIENT_SECRET e SESSION_KEY (32 bytes aleatórios em hexadecimal). A credencial estática antiga não é aceita. O OAuth usa PKCE, retorno para a raiz do app com barra final, sem escopos adicionais e com verificação do identificador numérico do proprietário. A sessão assinada do aplicativo fica separada do backup. O servidor descarta a credencial do GitHub após consultar o perfil. Trocar SESSION_KEY invalida as sessões de todos os aparelhos.
+
+Mantenha Workers Free e o projeto Gemini sem faturamento. FREE_TIER_ONLY=true é uma trava administrativa e não verifica o faturamento no Google. O modelo principal é Gemini 3.8 Flash. Apenas em respostas 502, 503 ou 504 há uma segunda tentativa com Gemini 3.1 Flash Lite. Um erro 429 interrompe a consulta. Confira as [cotas atuais do projeto](https://aistudio.google.com/rate-limit).

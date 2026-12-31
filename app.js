@@ -442,6 +442,11 @@ async function boot(){
  if(!base.length)throw Error()
  try{validate(state)}catch{state=structuredClone(defaults);blocked=true}
  render();if(blocked)alert('Armazenamento indisponível ou inválido. Use um backup válido para restaurar.')
+ if(AnalysisMusic.returning||location.hash==='#analise'){
+  if(location.hash==='#analise')history.replaceState(null,'',location.pathname)
+  go(6)
+  if(AnalysisMusic.returning)AnalysisMusic.finishLogin()
+ }
  if('serviceWorker' in navigator){
   navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>toast('Cache offline indisponível.'))
  }
