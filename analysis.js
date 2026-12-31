@@ -6,8 +6,22 @@ const names=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const demands={sustain:'Sustentação de notas',range:'Amplitude vocal',transition:'Mudanças de região',agility:'Agilidade',rhythm:'Ritmo e precisão',articulation:'Articulação',dynamics:'Variação de intensidade',projection:'Projeção percebida'};
 const midi=s=>{const m=/^([A-G])([#b♯♭]?)([0-8])$/.exec(String(s||'').trim());if(!m)return null;const n=12*(+m[3]+1)+({C:0,D:2,E:4,F:5,G:7,A:9,B:11}[m[1]])+('#♯'.includes(m[2])&&m[2]?1:'b♭'.includes(m[2])&&m[2]?-1:0);return n>=12&&n<=119?n:null};
 const note=n=>Number.isInteger(n)?names[n%12]+(Math.floor(n/12)-1):'Não medido';
-function videoId(value){try{const raw=String(value||'').trim();
- const u=new URL(/^(?:(?:m|www|music)\.)?youtube\.com\/|^youtu\.be\//i.test(raw)?'https://'+raw:raw);if(u.protocol!=='https:'||u.username||u.password||u.port)return null;let id;if(['youtu.be','www.youtu.be'].includes(u.hostname))id=u.pathname.split('/')[1];else if(['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com'].includes(u.hostname)){id=u.pathname==='/watch'?u.searchParams.get('v'):/^\/(?:shorts|live|embed)\/([^/]+)/.exec(u.pathname)?.[1]}return /^[A-Za-z0-9_-]{11}$/.test(id||'')?id:null}catch{return null}}
+function videoId(value){
+ try{
+  // Corrige pontuação omitida por alguns métodos de entrada no celular.
+  const raw=String(value||'').trim().replace(/^https?[:]?\/\//i,'https://');
+  const u=new URL(/^(?:(?:m|www|music)\.)?youtube\.com\/|^(?:www\.)?youtu\.be\//i.test(raw)?'https://'+raw:raw);
+  if(u.protocol!=='https:'||u.username||u.password||u.port)return null;
+  let id;
+  if(['youtu.be','www.youtu.be'].includes(u.hostname))id=u.pathname.split('/')[1];
+  else if(['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com'].includes(u.hostname)){
+   if(u.pathname==='/watch')id=u.searchParams.get('v');
+   else id=/^\/watchv=([A-Za-z0-9_-]{11})(?:&|$)/.exec(u.pathname)?.[1]||
+    /^\/(?:shorts|live|embed)\/([^/]+)/.exec(u.pathname)?.[1];
+  }
+  return /^[A-Za-z0-9_-]{11}$/.test(id||'')?id:null;
+ }catch{return null}
+}
 const urlFor=id=>'https://www.youtube.com/watch?v='+id;
 const bounded=(v,n=300)=>typeof v==='string'?v.trim().slice(0,n):'';
 function normalize(raw,source){
@@ -189,7 +203,7 @@ function draw(){
  if(!x){
  let p=prefill?.formOnly?prefill:{};
  const visible=data.items.filter(i=>i.id!==demoId||i.analysis?.source==='manual'||i.practice.length||i.done.length);
- host.innerHTML=base+'<div class="card"><form data-am-form="add">'+input('link','Link do YouTube',p.link,'text','required inputmode="url" placeholder="Cole o link do vídeo" autocapitalize="none" spellcheck="false"')+'<input type="hidden" name="songId" value="'+e(p.songId||'')+'"><button class="primary full" '+(busy?'disabled':'')+'>'+(busy?'Aguarde…':'Analisar')+'</button>'+notice+'</form>'+account+'</div>'+textStatus()+(visible.length?'<h2>Minhas análises</h2>'+visible.map(i=>'<div class="card am-song"><div><b>'+e(i.title)+'</b><small>'+e(i.analysis?(i.analysis.source==='gemini'?'Estimativa Gemini':'Análise manual'):'Pendente de análise')+'</small></div><div class="actions">'+controls('open:'+i.id,'Abrir','primary')+controls('delete:'+i.id,'Remover')+'</div></div>').join(''):'')+'</section>';return;
+ host.innerHTML=base+'<div class="card"><form data-am-form="add">'+input('link','Link do YouTube',p.link,'text','required inputmode="url" placeholder="Cole o link do vídeo" autocapitalize="none" spellcheck="false"')+'<small class="note" data-link-status aria-live="polite"></small><input type="hidden" name="songId" value="'+e(p.songId||'')+'"><button class="primary full" '+(busy?'disabled':'')+'>'+(busy?'Aguarde…':'Analisar')+'</button>'+notice+'</form>'+account+'</div>'+textStatus()+(visible.length?'<h2>Minhas análises</h2>'+visible.map(i=>'<div class="card am-song"><div><b>'+e(i.title)+'</b><small>'+e(i.analysis?(i.analysis.source==='gemini'?'Estimativa Gemini':'Análise manual'):'Pendente de análise')+'</small></div><div class="actions">'+controls('open:'+i.id,'Abrir','primary')+controls('delete:'+i.id,'Remover')+'</div></div>').join(''):'')+'</section>';return;
  }
  const a=preview?{demands:['rhythm','articulation']}:x.analysis,fit=compatibility(a,profile);
  const tabs='<div class="am-tabs" role="group" aria-label="Etapas">'+[['overview','Resumo'],['analysis','Dados'],['train','Treino']].map(([id,label])=>'<button type="button" data-am="tab:'+id+'" aria-pressed="'+(view===id)+'">'+label+'</button>').join('')+'</div>';
@@ -400,6 +414,17 @@ function click(cmd){
  switch(action){case 'tab':view=arg;status='';draw();host.querySelector('.am')?.scrollIntoView?.({block:'start'});break;case 'minutes':x.minutes=Number(arg);persist();draw();break;case 'done':x.done=x.done.includes(arg)?x.done.filter(k=>k!==arg):[...x.done,arg];persist();draw();break;case 'reset':x.done=[];persist();draw();break;case 'exercise':exercise(arg);break;case 'cue':cue();break;case 'next':changeStep();break;case 'listen':listen();break;case 'stopMic':stopCapture();host.querySelector('[data-am-ex="'+activeId+'"] output').textContent='Medição encerrada.';break;}
 }
 document.addEventListener('click',ev=>{let b=ev.target.closest('[data-am]');if(b&&host?.contains(b))click(b.dataset.am)});
+document.addEventListener('input',ev=>{
+ const field=ev.target;
+ if(!field.matches('[data-am-form="add"] input[name="link"]')||!host?.contains(field))return;
+ const id=videoId(field.value),msg=host.querySelector('[data-link-status]');
+ if(!msg)return;
+ if(id){
+  const fixed=field.value!==urlFor(id);
+  field.value=urlFor(id);
+  msg.textContent=fixed?'Link reconhecido e simplificado.':'Link reconhecido.';
+ }else msg.textContent=field.value.length>20?'Confira se o link inclui o código do vídeo.':'';
+});
 document.addEventListener('submit',ev=>{if(ev.target.matches('[data-am-form]')&&host?.contains(ev.target)){ev.preventDefault();submit(ev.target)}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stopCapture();const out=activeId&&panel()?.querySelector('output');if(out)out.textContent='Pausado. Toque em Iniciar para repetir.'}});
 window.addEventListener('pagehide',()=>{stop();attempt?.stop()});
