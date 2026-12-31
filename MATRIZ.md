@@ -8,7 +8,7 @@ Auditoria de entrada em 31/12/2026. Cada linha define o componente e a evidênci
 |03|Repositório exclusivo main Pages|conta, nome, branch, URL e recursos|
 |04|Recuperação|commits, PROGRESS e lotes|
 |05|HTML CSS JS JSON locais|caminhos relativos, versão, isolamento|
-|06|Grafite, cobre e laranja|inspeção de temas e ícone|
+|06|Verde-limão fluorescente, branco e grafite (revisão visual)|inspeção de temas e ícone|
 |07|Acessibilidade|contraste, fonte, movimento, toque, foco|
 |08|Seis áreas|navegação e retorno|
 |09|Início|contagem, categorias, ações e última prática|
@@ -35,3 +35,5 @@ Auditoria de entrada em 31/12/2026. Cada linha define o componente e a evidênci
 |30|Voltar em telas e janelas|Percorrer as oito categorias. Conferir filtros, rolagem e retorno a partir da ficha e do mapa|
 |31|Redesenho e disco animado|Revisar capturas, medir rotação e pausa e testar redução de movimento|
 |32|Manter repertório|Comparar os cinco arquivos de catálogo com a última versão publicada|
+|33|Atalho de tema e tipografia do sistema|Trocar entre branco e escuro sem perder busca nem posição. Reabrir e conferir o tema salvo|
+|34|Giro contínuo em JavaScript|Confirmar rotação, pausa, retomada, preferência de redução e controle manual|

@@ -7,7 +7,9 @@ PWA estática em português, sem servidor de dados. No GitHub Pages use a raiz d
 ## Celular
 No Chrome Android acesse o endereço HTTPS publicado, aguarde o carregamento e abra ⋮ → Adicionar à tela inicial → Instalar. Os nomes podem variar. Volte a abrir o aplicativo conectado antes do primeiro uso offline. Os três destinos externos precisam de internet.
 
-Toque em **Escolher música** ou na lupa. Use a busca e os filtros. Abra uma ficha e toque em **Voltar** para recuperar a lista. O X fecha a janela inteira. Toque no disco para pausar ou retomar a rotação. A preferência de redução de movimento do aplicativo ou do dispositivo desativa a rotação.
+Toque em **Escolher música** ou na lupa. Use a busca e os filtros. Abra uma ficha e toque em **Voltar** para recuperar a lista. O X fecha a janela inteira. Toque no disco para pausar ou retomar a rotação. O disco dá uma volta a cada 5,4 segundos. A preferência de redução de movimento do aplicativo ou do dispositivo impede o início automático. Toque no disco para iniciar o movimento manualmente.
+
+O botão com a lua ativa o tema escuro. O sol ativa o tema branco. O aplicativo mantém o tema salvo no aparelho. Sem preferência salva, começa com o tema branco. O tema Conforto Visual também continua disponível em Preferências e backup.
 
 Toque em +, digite música, artista e categoria e salve. É possível criar uma categoria digitando outro nome. Deixe os links em branco para gerar pesquisas. Use a ficha para editar, favoritar, configurar seu tom ou registrar prática. Em Voz, use C3 ou F#4 para as medidas. O detector compara uma voz isolada com a afinação de referência A4 = 440 Hz. A estabilidade é uma estimativa de curta duração.
 

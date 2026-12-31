@@ -1,6 +1,8 @@
 'use strict'
 const $=q=>document.querySelector(q), main=$('main'), modal=$('dialog')
 const icons={
+sun:'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+moon:'M21 13a9 9 0 0 1-10-10A9.2 9.2 0 1 0 21 13Z',
 back:'M20 12H4m7-7-7 7 7 7',
 right:'M9 6l6 6-6 6',
 pause:'M8 6v12m8-12v12',
@@ -27,7 +29,7 @@ const sel=(n,title,arr,v)=>'<label>'+esc(title)+'<select name="'+n+'">'+arr.map(
 const levels=['Não avaliada','Fácil','Moderada','Desafiadora'], eras=['Não informada','Antes de 1960',...'6789012'.split('').map(x=>'Anos '+(x>5?'19':'20')+x+'0')]
 const categories=['Pagode e samba','Forró e piseiro','Arrocha e brega','Sertanejo','MPB e acústico','Rock e pop nacional','Rock e pop internacional','Hits e festa']
 const pages=['Início','Repertório Musical','Modo Karaokê','Meus Favoritos','Minha Voz','Minha Evolução'], symbols=['home','music','mic','heart','logo','stats']
-const key='repertorio.pro.v1',defaults={v:1,theme:'escuro',size:0,reduce:false,edits:{},meta:{},deleted:[],logs:[],voice:{},checks:[]}
+const key='repertorio.pro.v1',defaults={v:1,theme:'claro',size:0,reduce:false,edits:{},meta:{},deleted:[],logs:[],voice:{},checks:[]}
 let state=structuredClone(defaults),base=[],page=0,selected='',noticeTimer,blocked=false
 try{let data=localStorage.getItem(key);if(data)state=JSON.parse(data)}catch{blocked=true}
 function save(){try{if(blocked)throw Error();localStorage.setItem(key,JSON.stringify(state));return true}catch{alert('Não foi possível gravar neste navegador. Exporte seu backup antes de sair.');return false}}
@@ -79,11 +81,16 @@ function up(){
 }
 modal.oncancel=e=>{e.preventDefault();up()}
 modal.onclose=()=>{if(!modal.open){stopMic();quick=null;returnSong=false;lastPanel=''}}
+function switchIcon(){
+ const dark=state.theme==='escuro'
+ return button('theme',dark?'Usar tema branco':'Usar tema escuro','icon mode',dark?'sun':'moon')
+}
 function render(){
  theme()
  $('header').innerHTML=(page?button('back','Voltar','back','back'):'<div class="brand"><span>'+icon('logo')+'</span><strong>Meu Repertório <br>Musical <em>PRO</em></strong></div>')+
- '<div class="tools">'+(page?button('picker','Escolher música','icon','search'):'')+button('add','Adicionar música','icon','plus')+button('settings','Preferências e backup','icon','settings')+'</div>'
+ '<div class="tools">'+(page?button('picker','Escolher música','icon','search'):'')+switchIcon()+button('add','Adicionar música','icon','plus')+button('settings','Preferências e backup','icon','settings')+'</div>'
  $('nav').innerHTML=['Início','Músicas','Karaokê','Favoritos','Voz'].map((t,i)=>'<button data-do="go:'+i+'" '+(page===i?'aria-current="page"':'')+'>'+icon(symbols[i])+t+'</button>').join('')
+ if(page!==0){rotation?.cancel();rotation=null}
  if(page===0)home()
  else if(page<=3)catalog()
  else if(page===4)voice()
@@ -91,17 +98,24 @@ function render(){
 }
 const search=()=>'<div class="search">'+icon('search')+'<input aria-label="Pesquisar música ou artista" name="q" placeholder="Música ou artista" type="search" value="'+esc(f.q)+'"></div>'
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
-let paused=false
+let paused=false,manualPlay=false,rotation=null
 function setSpin(){
  const disc=$('.turntable')
- if(!disc)return
- let still=paused||state.reduce||motion.matches
+ if(!disc){rotation?.cancel();rotation=null;return}
+ const vinyl=disc.querySelector('.vinyl')
+ const still=paused||((state.reduce||motion.matches)&&!manualPlay)
+ if(rotation?.effect.target!==vinyl){
+  rotation?.cancel()
+  rotation=vinyl.animate([{transform:'rotate(0turn)'},{transform:'rotate(1turn)'}],{duration:5400,iterations:Infinity,easing:'linear'})
+ }
+ if(still||document.hidden)rotation.pause()
+ else rotation.play()
  disc.classList.toggle('paused',still)
- disc.disabled=state.reduce||motion.matches
- disc.setAttribute('aria-label',disc.disabled?'Disco parado por preferência de movimento':(still?'Girar disco':'Pausar disco'))
+ disc.setAttribute('aria-label',still?'Girar disco':'Pausar disco')
  disc.querySelector('.spinControl').innerHTML=icon(still?'play':'pause')
 }
-motion.addEventListener('change',setSpin)
+motion.addEventListener('change',()=>{manualPlay=false;setSpin()})
+document.addEventListener('visibilitychange',setSpin)
 function home(){
  let rows=all(),last=state.logs.find(x=>get(x.id))
  const favorites=rows.filter(x=>meta(x.id).fav).length,practiced=new Set(state.logs.map(x=>x.id)).size
@@ -118,11 +132,11 @@ function home(){
 }
 // Tramas instrumentais desenhadas uma única vez por categoria.
 function drawWave(el,i){
- const c=el.getContext('2d'),hue=[23,39,10,32,44,16,29,7][i%8]
+ const c=el.getContext('2d'),hue=[79,152,65,105,143,76,165,95][i%8]
  const phase=i*1.72
  for(let j=0;j<32;j++){
   c.beginPath()
-  c.strokeStyle='hsla('+hue+',92%,'+(59+12*Math.sin(j/6+phase))+'%,'+(.9-j*.018)+')'
+  c.strokeStyle='hsla('+hue+',92%,'+(48+11*Math.sin(j/6+phase))+'%,'+(.9-j*.018)+')'
   c.lineWidth=1.8
   for(let x=0;x<=480;x+=3){
    const t=x/480,amp=28+50*t
@@ -332,7 +346,7 @@ modal.onsubmit=e=>{
  let d=Object.fromEntries([...new FormData(e.target)].map(([k,v])=>[k,v.trim()])),kind=e.target.dataset.kind
  let id=selected,m=meta(id)
  if(kind==='settings'){
- state.theme={'Escuro Suave':'escuro','Conforto Visual':'areia','Claro Suave':'claro'}[d.theme];state.size=['Normal','Grande','Extragrande'].indexOf(d.size);state.reduce=d.reduce==='Sim'
+ state.theme={'Escuro Suave':'escuro','Conforto Visual':'areia','Claro Suave':'claro'}[d.theme];state.size=['Normal','Grande','Extragrande'].indexOf(d.size);if(state.reduce!==(d.reduce==='Sim')){paused=false;manualPlay=false};state.reduce=d.reduce==='Sim'
  }else if(kind==='edit'){
  if(!d.a||!d.t||!d.g)return alert('Preencha título, artista e categoria.')
  if(all().some(x=>x.id!==id&&norm(x.a)===norm(d.a)&&norm(x.t)===norm(d.t)))return alert('Música já cadastrada para este artista.')
@@ -368,7 +382,16 @@ document.addEventListener('click',e=>{
  let b=e.target.closest('[data-do]');if(!b)return
  let [cmd,...args]=b.dataset.do.split(':'),arg=args.join(':')
  switch(cmd){
- case 'spin':paused=!paused;setSpin();break
+ case 'theme':
+  state.theme=state.theme==='escuro'?'claro':'escuro'
+  save();theme()
+  b.outerHTML=switchIcon()
+  $('.mode').focus({preventScroll:true})
+  break
+ case 'spin':
+  manualPlay=b.classList.contains('paused')
+  paused=!manualPlay
+  setSpin();break
  case 'back':back();break
  case 'up':up();break
  case 'picker':picker();break
@@ -407,6 +430,7 @@ document.addEventListener('click',e=>{
  }
 })
 async function boot(){
+ theme()
  try{
  base=(await Promise.all([1,2,3,4,5].map(async n=>(await fetch('./catalogo/'+n+'.json')).json()))).flat()
  if(!base.length)throw Error()

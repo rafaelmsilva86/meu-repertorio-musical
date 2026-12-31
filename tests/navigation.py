@@ -29,9 +29,33 @@ with sync_playwright() as pw:
     assert a==rotation()
     tap('spin')
     p.emulate_media(reduced_motion='reduce')
-    p.wait_for_selector('.turntable:disabled')
+    p.wait_for_selector('.turntable.paused')
+    tap('spin')
+    a=rotation()
+    p.wait_for_timeout(350)
+    assert a!=rotation()
     p.emulate_media(reduced_motion='no-preference')
     print('Rotação, pausa, movimento reduzido OK')
+    def theme():return loc('html').get_attribute('data-theme')
+    assert theme()=='claro'
+    tap('theme')
+    assert theme()=='escuro'
+    snap('dark360')
+    assert loc('.mode svg').evaluate('el=>getComputedStyle(el).color !== getComputedStyle(el.parentElement).backgroundColor')
+    p.reload()
+    p.wait_for_selector('.turntable')
+    assert theme()=='escuro'
+    tap('cat:Forró e piseiro')
+    loc('main [name=q]').fill('mastruz')
+    p.evaluate('window.scrollTo(0,360)')
+    y=p.evaluate('scrollY')
+    tap('theme')
+    assert theme()=='claro' and p.evaluate('scrollY')==y
+    assert loc('main [name=q]').input_value()=='mastruz'
+    snap('whitelist')
+    tap('back')
+    p.wait_for_selector('.hero')
+    print('Tema, persistência, busca e posição OK')
     for w in [320,360,390,412,480,600,1100]:
         p.set_viewport_size({'width':w,'height':800})
         check()

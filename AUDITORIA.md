@@ -45,3 +45,9 @@ Testes locais com Chromium e toque emulado no caminho /meu-repertorio-musical/. 
 |32|Os cinco arquivos do catálogo permanecem idênticos aos da versão anterior. A atualização inclui duas fontes locais sob licença OFL. Não altera as chaves do armazenamento de dados pessoais.|
 
 Testes reproduzíveis em tests/navigation.py, tests/smoke.py e tests/contrast.py. A troca de versão do cache ocorre depois que todas as janelas da versão anterior forem fechadas.
+
+### Atualização dos temas e do movimento
+
+- Itens 06 e 33. Fonte do sistema e verde-limão #CAFF35. O atalho alternou entre tema branco e escuro, manteve a posição e a busca e recuperou o tema salvo após recarregar. Corrigimos o contraste do ícone de sol e revisamos as capturas em 360 px. Os pares de cores de texto testados nos três temas passaram no limite de 4,5 para 1.
+- Item 34. A Web Animations API anima o disco em ciclos contínuos de 5,4 segundos. Em Chromium, comparamos as transformações em instantes diferentes. Houve movimento automático, pausa ao toque e retomada manual mesmo com a redução de movimento do sistema ativa.
+- Reexecutamos os testes locais de navegação, uso offline, backup e integridade. Os cinco lotes de catálogo continuam idênticos. Usamos telas emuladas. A instalação e a aparência no aparelho físico ainda dependem de verificação no dispositivo.
