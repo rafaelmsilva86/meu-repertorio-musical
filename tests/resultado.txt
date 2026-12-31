@@ -1,0 +1,48 @@
+500 Counter({'Pagode e samba': 110, 'Forró e piseiro': 100, 'Sertanejo': 85, 'Arrocha e brega': 55, 'MPB e acústico': 55, 'Rock e pop nacional': 50, 'Rock e pop internacional': 25, 'Hits e festa': 20}) 500 500
+Counter({(0, 'Direto · metadados'): 489, (1, 'Direto · metadados'): 450, (2, 'Direto · metadados'): 299, (2, 'Pesquisa específica'): 201, (1, 'Pesquisa específica'): 50, (0, 'Pesquisa específica'): 11})
+URLs distintas 1500
+home ok []
+offline ok
+320 OK
+360 OK
+390 OK
+412 OK
+1100 OK
+restore ok
+errors []
+pitch [0, 109.9999960506783, 219.99990964049982, 439.99898764991786, 879.9981653121608]
+Filtros, ordenação, duplicata, karaoke, fonte extragrande, URL inválida OK
+erros []
+ink bg 10.84
+ink card 8.76
+ink lift 7.94
+accent bg 7.15
+accent card 5.77
+accent lift 5.23
+muted bg 7.2
+muted card 5.82
+muted lift 5.27
+on fill 6.84
+edge bg 4.64
+ink bg 9.79
+ink card 11.74
+ink lift 12.56
+accent bg 5.36
+accent card 6.43
+accent lift 6.88
+muted bg 4.57
+muted card 5.48
+muted lift 5.87
+on fill 7.02
+edge bg 3.03
+ink bg 11.58
+ink card 13.0
+ink lift 11.76
+accent bg 6.16
+accent card 6.91
+accent lift 6.25
+muted bg 5.82
+muted card 6.53
+muted lift 5.91
+on fill 7.14
+edge bg 3.75
