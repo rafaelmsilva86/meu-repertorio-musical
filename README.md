@@ -1,5 +1,7 @@
 # Meu Repertório Musical PRO
 
+[Abrir o aplicativo](https://rafaelmsilva86.github.io/meu-repertorio-musical/) · [Auditoria](AUDITORIA.md) · [Matriz de requisitos](MATRIZ.md)
+
 PWA estática em português, sem servidor de dados. No GitHub Pages use a raiz de main. Para testar localmente a partir da raiz, execute `python -m http.server 8312` e abra http://localhost:8312/. Não abra o index.html isolado pelo gerenciador de arquivos. Para uma versão sem servidor, use a cópia HTML avulsa entregue separadamente.
 
 ## Celular
