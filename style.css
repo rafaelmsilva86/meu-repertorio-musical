@@ -230,3 +230,26 @@ dialog[data-panel=picker]{height:min(90dvh,780px)}
  :root:not([data-size="0"]) header{gap:4px}
  :root:not([data-size="0"]) header .back{font-size:.72rem}
 }
+
+/* Análise Musical: os temas existentes definem cores e contraste. */
+.am{display:grid;gap:14px;max-width:780px;margin:auto}
+.am h1,.am h2,.am h3{margin:0 0 8px}.am p{overflow-wrap:anywhere}.am-head p{color:var(--muted);margin:0}
+.am .card{margin:0;min-width:0}.am .card form{display:grid;gap:10px;margin-top:10px}
+.am .card label{min-width:0}.am .card input:not([type=checkbox]),.am textarea,.am select{max-width:100%;width:100%;min-width:0}
+.am .am-config{margin-top:12px}.am .am-config>summary{font-weight:650}.am .am-song{display:grid;gap:10px}.am .am-song small{display:block;color:var(--muted)}
+.am-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:14px 0 4px;padding:4px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
+.am-tabs button{padding:10px 5px;font-size:.86rem;border:0;border-radius:10px;min-width:0;overflow-wrap:anywhere}
+.am-tabs button[aria-pressed=true]{background:var(--fill);color:var(--on);font-weight:700}
+.am-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.am-metrics>div{padding:11px 5px;border:1px solid var(--line);border-radius:12px;display:grid;text-align:center;gap:6px;overflow-wrap:anywhere}
+.am-metrics strong{color:var(--accent);font-size:1.15rem}.am-metrics small{color:var(--muted)}
+.am-status{border-left:3px solid var(--accent);border-radius:8px;padding:12px;background:var(--card);margin:0}
+.am-back{justify-self:start}.am .actions{display:flex;flex-wrap:wrap;gap:8px}.am .actions button{flex:1;min-width:0}
+.am-check{display:flex!important;align-items:center;gap:10px;font-size:.91rem;min-height:44px}.am-check input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
+.am fieldset{border:1px solid var(--line);border-radius:12px;padding:10px}
+.am progress{width:100%;height:12px;accent-color:var(--accent)}
+.am-ex-panel{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+.am-readout{display:block;font-weight:600;min-height:44px;margin:10px 0;padding:12px;border-radius:12px;background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums}
+.am-ex small{color:var(--muted);display:block;margin-bottom:8px}.am-link{color:var(--accent)}
+.am-entry{margin:10px 0 16px;display:flex;gap:8px;justify-content:center;align-items:center}
+@media(max-width:360px){.am-tabs button{font-size:.78rem}.am-metrics strong{font-size:1rem}}

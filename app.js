@@ -86,6 +86,7 @@ function switchIcon(){
  return button('theme',dark?'Usar tema branco':'Usar tema escuro','icon mode',dark?'sun':'moon')
 }
 function render(){
+ if(page!==6)AnalysisMusic.stop();
  theme()
  $('header').innerHTML=(page?button('back','Voltar','back','back'):'<div class="brand"><span>'+icon('logo')+'</span><strong>Meu Repertório <br>Musical <em>PRO</em></strong></div>')+
  '<div class="tools">'+(page?button('picker','Escolher música','icon','search'):'')+switchIcon()+button('add','Adicionar música','icon','plus')+button('settings','Preferências e backup','icon','settings')+'</div>'
@@ -94,7 +95,8 @@ function render(){
  if(page===0)home()
  else if(page<=3)catalog()
  else if(page===4)voice()
- else historyView()
+ else if(page===5)historyView()
+ else if(page===6)AnalysisMusic.render(main,state.voice,state.analysis,value=>{state.analysis=value;return save()})
 }
 const search=()=>'<div class="search">'+icon('search')+'<input aria-label="Pesquisar música ou artista" name="q" placeholder="Música ou artista" type="search" value="'+esc(f.q)+'"></div>'
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
@@ -125,6 +127,7 @@ function home(){
  '<div class="heroActions">'+button('picker','Escolher música','primary','search')+button('random','Sortear','shuffle','shuffle')+'</div></section>'+
  (last?button('song:'+last.id,'Continuar · '+last.title,'full resume','play'):'')+
  '<div class="shortcuts">'+[2,3,4,5].map(n=>'<button data-do="go:'+n+'" aria-label="'+pages[n]+'"><span>'+icon(symbols[n])+'</span>'+['Karaokê','Favoritos','Minha voz','Evolução'][n-2]+'</button>').join('')+'</div>'+
+ button('analysis','Análise Musical','primary full am-entry','logo')+
  '<div class="heading sectionTitle"><h2>Categorias</h2>'+button('go:1','Ver todas','link','right')+'</div>'+
  '<div class="cats">'+[...new Set([...categories,...listOf('g')])].map((g,i)=>'<button data-do="cat:'+esc(g)+'"><canvas width="480" height="230" aria-hidden="true"></canvas><b>'+esc(g)+'</b><span>'+rows.filter(x=>x.g===g).length+' músicas</span>'+icon('right')+'</button>').join('')+'</div>'
  setSpin()
@@ -217,7 +220,7 @@ function song(id){
  '<div class="links">'+(page===2?[2,0,1]:[0,1,2]).map(j=>{let l=x.links[j];return '<a target="_blank" rel="noopener noreferrer" class="'+(j===2?'primary':'')+'" href="'+esc(l.url)+'">'+icon(['text','play','mic'][j])+'<span>'+actions[j]+'<small>'+esc(l.status)+'</small></span>'+icon('out')+'</a>'}).join('')+'</div>'+
  '<p>Meu tom · <b>'+esc(m.tone||'A definir')+'</b></p><p class="note">'+(last?'Última prática em '+fmt(last.date)+' · '+esc(last.comfort):'Ainda não praticada')+'</p>'+
  (m.notes?'<p>'+esc(m.notes)+'</p>':'')+
- button('practice','Registrar prática','primary full')+'<div class="actions">'+button('personal','Meu tom e notas')+button('map','Mapa da voz')+'</div>'+
+ button('analysisSong','Análise Musical','primary full am-entry','logo')+button('practice','Registrar prática','primary full')+'<div class="actions">'+button('personal','Meu tom e notas')+button('map','Mapa da voz')+'</div>'+
  '<details><summary>Versão e referências</summary><p>'+esc(x.version||'Versão não especificada')+' · Tom da versão: '+esc(x.key||'não informado')+'</p><p>'+esc(x.tags)+'</p><p class="note">Época aproximada. Confira a tonalidade na versão escolhida. Teste um trecho confortável sem imitar o timbre. Interrompa se sentir desconforto.</p>'+
  (x.source?'<a target="_blank" rel="noopener noreferrer" href="'+esc(x.source)+'">Ver fonte do catálogo</a>':'')+x.links.map((l,j)=>'<p class="note">'+actions[j]+' · '+esc(l.status)+' · '+esc(l.date||'sem conferência')+'</p>').join('')+'</details><div class="actions">'+button('edit','Editar')+button('delete','Excluir')+'</div>','song')
 }
@@ -249,7 +252,7 @@ const warning='<p>Descanse a voz. Evite insistir no canto com rouquidão ou desc
 function voice(){
  selected=''
  let v=state.voice
- main.innerHTML='<h1>Minha Voz</h1><div class="card">'+button('map','Mapeamento Visual da Voz','primary full','logo')+'<p>Extensão medida · '+esc([v.min,v.max].filter(Boolean).join(' a ')||'A medir')+'</p><p>Tessitura confortável · '+esc([v.low,v.high].filter(Boolean).join(' a ')||'A medir')+'</p>'+button('voiceEdit','Registrar minhas notas','full')+'<p>'+esc(v.notes)+'</p></div><div class="card"><h2>Como está sua voz?</h2>'+conditions.map((s,i)=>button('check:'+i,s,'full')).join('')+'<p class="note">Registro opcional. Sem diagnóstico clínico.</p>'+state.checks.slice(0,7).map((v,i)=>'<small>'+fmt(v.date)+' · '+esc(v.text)+'</small>'+(!i&&v.text!==conditions[0]?warning:'')).join('')+'</div>'+button('go:5','Minha Evolução','full','stats')
+ main.innerHTML='<h1>Minha Voz</h1>'+button('analysis','Análise Musical','primary full am-entry','logo')+'<div class="card">'+button('map','Mapeamento Visual da Voz','primary full','logo')+'<p>Extensão medida · '+esc([v.min,v.max].filter(Boolean).join(' a ')||'A medir')+'</p><p>Tessitura confortável · '+esc([v.low,v.high].filter(Boolean).join(' a ')||'A medir')+'</p>'+button('voiceEdit','Registrar minhas notas','full')+'<p>'+esc(v.notes)+'</p></div><div class="card"><h2>Como está sua voz?</h2>'+conditions.map((s,i)=>button('check:'+i,s,'full')).join('')+'<p class="note">Registro opcional. Sem diagnóstico clínico.</p>'+state.checks.slice(0,7).map((v,i)=>'<small>'+fmt(v.date)+' · '+esc(v.text)+'</small>'+(!i&&v.text!==conditions[0]?warning:'')).join('')+'</div>'+button('go:5','Minha Evolução','full','stats')
 }
 const numberNote=s=>{let n=/^([A-G])([#♯b♭]?)([0-8])$/.exec(s||'');return n?(+n[3]+1)*12+'C D EF G A B'.indexOf(n[1])+('♯#'.includes(n[2])&&n[2]?1:n[2]?-1:0):NaN}
 function voiceEdit(){let v=state.voice
@@ -323,6 +326,7 @@ function validate(s){
  if(!validId(k)||k!==x.id||!x.a.trim()||!x.t.trim()||!x.g.trim()||!levels.includes(x.level)||!eras.includes(x.era)||!Array.isArray(x.links)||x.links.length!==3||x.links.some(l=>!external(l.url)||typeof l.status!=='string')||(x.source&&!external(x.source))||typeof x.sub!=='string')throw Error()
  }
  if(new Set(s.deleted).size!==s.deleted.length||!s.deleted.every(validId)||!Object.keys(s.meta).every(validId)||!Object.values(s.meta).every(v=>v&&typeof v==='object'&&(!v.pitches||typeof v.pitches==='string')))throw Error()
+ if(s.analysis!==undefined)s.analysis=AnalysisMusic.validate(s.analysis)
  if(!s.logs.every(l=>validId(l.id)&&strings(l)&&/^\d{4}-\d{2}-\d{2}$/.test(l.date))||!s.checks.every(c=>conditions.includes(c.text)&&typeof c.date==='string'))throw Error()
  let titles=new Set()
  for(let x of [...base.map(b=>s.edits[b.id]||b),...Object.values(s.edits).filter(x=>x.id.startsWith('u'))]){
@@ -408,6 +412,8 @@ document.addEventListener('click',e=>{
  case 'edit':edit(get(selected));break
  case 'close':modal.close();break
  case 'song':song(arg);break
+ case 'analysis':AnalysisMusic.pick(null);go(6);break
+ case 'analysisSong':{const x=get(selected);if(x){AnalysisMusic.pick(x);go(6)}break}
  case 'clear':f=cleanFilter();catalog();window.scrollTo(0,0);break
  case 'more':f.limit+=24;results();break
  case 'random':{
