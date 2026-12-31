@@ -253,3 +253,20 @@ dialog[data-panel=picker]{height:min(90dvh,780px)}
 .am-ex small{color:var(--muted);display:block;margin-bottom:8px}.am-link{color:var(--accent)}
 .am-entry{margin:10px 0 16px;display:flex;gap:8px;justify-content:center;align-items:center}
 @media(max-width:360px){.am-tabs button{font-size:.78rem}.am-metrics strong{font-size:1rem}}
+
+.am .am-back{margin-bottom:0}
+.am [data-am="reset"],.am [data-am="disconnect"]{font-size:.86rem;background:transparent;color:var(--muted);margin-top:8px;border:none}
+.am .am-song b{display:block;line-height:1.35;margin-bottom:5px}
+.am .am-ex,.am,.am .am-status{scroll-margin-top:84px}
+.am .am-ex-panel{display:grid;gap:10px}
+.am .am-ex-panel button{margin:0}
+.am .am-reference{display:grid;text-align:center;gap:4px;background:var(--lift);border-radius:18px;padding:16px}
+.am .am-reference strong{font-size:2.1rem;line-height:1.05;color:var(--accent)}
+.am .am-reference small{margin:0}
+.am .am-reference span{font-weight:700}
+.am .am-ex-panel p,.am .am-ex-panel output{margin:0}
+.am .am-ex-panel .actions button,.am .actions button{flex:1 1 125px}
+.am details>summary{cursor:pointer;padding:10px 0}
+.am .am-readout{min-height:72px;display:grid;align-items:center;text-align:center}
+.am .am-status button{margin-top:10px}
+.am [data-am-wait]{font-variant-numeric:tabular-nums}

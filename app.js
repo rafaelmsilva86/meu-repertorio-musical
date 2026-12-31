@@ -54,6 +54,7 @@ function go(n,filter={}){
  }
  modal.close();page=n;f={...cleanFilter(),...filter};render();window.scrollTo(0,0);main.focus({preventScroll:true})
 }
+window.addEventListener('hashchange',()=>{if(AnalysisMusic.shortcut(location.hash)){history.replaceState(history.state,'',location.pathname);go(6)}})
 window.addEventListener('popstate',e=>{
  modal.close()
  let route=e.state
@@ -442,8 +443,8 @@ async function boot(){
  if(!base.length)throw Error()
  try{validate(state)}catch{state=structuredClone(defaults);blocked=true}
  render();if(blocked)alert('Armazenamento indisponível ou inválido. Use um backup válido para restaurar.')
- if(AnalysisMusic.returning||location.hash==='#analise'){
-  if(location.hash==='#analise')history.replaceState(null,'',location.pathname)
+ if(AnalysisMusic.returning||AnalysisMusic.shortcut(location.hash)){
+  if(location.hash)history.replaceState(null,'',location.pathname)
   go(6)
   if(AnalysisMusic.returning)AnalysisMusic.finishLogin()
  }
@@ -453,3 +454,4 @@ async function boot(){
  }catch{main.innerHTML='<p>Não foi possível abrir o catálogo. Confira a conexão e recarregue a página.</p>'}
 }
 boot()
+
