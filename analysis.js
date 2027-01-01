@@ -96,14 +96,14 @@ function startFor(it,a){
  const center=midi(a?.center),fit=compatibility(a,profile);
  let root=center!==null?center+(fit?.shift||0)-Math.round(span/2):hasRange()?Math.round((lo+hi-span)/2):59;
  if(!hasRange())root=clamp(root,59,60);
- return clamp(it.id==='vu'?60:root,lo,Math.max(lo,hi-span));
+ return clamp(root,lo,Math.max(lo,hi-span));
 }
 function targetNotes(it,root=startFor(it,current()?.analysis)){
  return it.offsets.map(n=>root+n);
 }
 let host,profile={},data,saveState,selected=null,prefill=null,view='overview',status='',busy=false;
-let player=null,expanded=false,settings={tempo:0,reps:0,voice:true,beat:false,microphone:false,amount:75,shift:0},refMode=false;
-let context=null,mic=null,raf=0,generation=0;
+let player=null,expanded=false,settings={tempo:0,reps:0,voice:true,beat:false,amount:75,shift:0},refMode=false;
+let context=null,raf=0,generation=0;
 const SERVER='https://analise-musical.liveconexao.workers.dev/';
 let attempt=null,started=0,clock=0,preview=null;
 const demoId='9hE5-98ZeCg';
@@ -233,9 +233,90 @@ function render(node,v,s,save){
  if(prefill&&!prefill.formOnly){const x=prefill;prefill=null;const found=data.items.find(i=>i.songId===x.id);if(found){selected=found.id;view='overview'}else{selected=null;view='overview';prefill={title:x.t+' · '+x.a,link:x.links?.find(l=>videoId(l.url))?.url||'',songId:x.id,formOnly:true}}}
  draw();
 }
-function halt(){
+// A captura tem ciclo de vida independente do som do piano.
+let capture=null,target=null;
+function meter(message='',cents=null){
+ const box=host?.querySelector('[data-tuner]');if(!box)return;
+ const button=box.querySelector('button'),on=!!capture;
+ button.setAttribute('aria-pressed',String(on));
+ box.querySelector('[data-mic-label]').textContent=on?'Desligar microfone':'Medir afinação';
+ box.querySelector('[data-read]').textContent=message;
+ box.querySelector('[data-scale]').hidden=!on;
+ const dot=box.querySelector('i');dot.hidden=cents===null;
+ if(cents!==null)dot.style.left=clamp(50+cents/2,0,100)+'%';
+}
+function closeMic(msg=''){
+ const c=capture;capture=null;
+ if(c){
+  cancelAnimationFrame(c.frame);clearTimeout(c.timeout);
+  c.trackSource?.disconnect();
+  c.stream?.getTracks().forEach(t=>t.stop());
+  c.ctx?.close().catch(()=>{});
+ }
+ if(c||msg)meter(msg);
+}
+function pitchError(err){
+ if(err.name==='NotAllowedError'||err.name==='SecurityError')return 'Microfone bloqueado. No Chrome, abra as permissões do site e permita o microfone. Confira também a permissão do Chrome no Android.';
+ if(err.name==='NotFoundError')return 'Nenhum microfone encontrado. Confira o dispositivo de entrada.';
+ if(err.name==='NotReadableError'||err.name==='AbortError')return 'Microfone ocupado ou indisponível. Feche outros apps que usam o microfone e tente novamente.';
+ return 'Não foi possível iniciar a medição. Abra o app no Chrome e tente de novo.';
+}
+async function toggleMic(){
+ if(capture){closeMic('Microfone desligado.');return}
+ if(!navigator.mediaDevices?.getUserMedia||!window.isSecureContext){meter('Abra o aplicativo em uma página HTTPS do Chrome para acessar o microfone.');return}
+ const c=capture={frame:0,timeout:0};
+ meter('Permita o acesso ao microfone.');
+ c.timeout=setTimeout(()=>{if(capture===c)closeMic('Sem resposta do microfone. Confira a permissão no navegador e toque novamente.')},20000);
+ try{
+  const ctx=c.ctx=new AudioContext();
+  const ready=ctx.resume();
+  const pending=navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false}});
+  pending.then(stream=>{
+   if(capture===c)c.stream=stream;
+   else stream.getTracks().forEach(t=>t.stop());
+  },()=>{});
+  await Promise.all([ready,pending]);
+  if(capture!==c)return;
+  clearTimeout(c.timeout);
+  const track=c.stream.getAudioTracks()[0];
+  track.onended=()=>{if(capture===c)closeMic('Captura interrompida. Toque para ativar novamente.')};
+  const input=c.trackSource=ctx.createMediaStreamSource(c.stream);
+  const an=ctx.createAnalyser();an.fftSize=4096;input.connect(an);
+  const samples=new Float32Array(an.fftSize);
+  let last=-Infinity,previous=null,history=[];
+  meter('Microfone ativo. Cante uma nota.');
+  function read(now){
+   if(c!==capture)return;
+   c.frame=requestAnimationFrame(read);
+   if(now-last<65)return;
+   last=now;
+   const aim=player?.running?target:player?.audition??null;
+   if(previous!==aim){history=[];previous=aim}
+   if(player?.running&&!aim){meter('Ouça o acorde ou respire.');return}
+   an.getFloatTimeDomainData(samples);
+   const f=frequency(samples,ctx.sampleRate);
+   if(!Number.isFinite(f)||!f){
+    history=[];meter('Microfone ativo · cante '+(aim?pt(aim.pitch):'uma nota estável')+'.');return;
+   }
+   const n=69+12*Math.log2(f/440);
+   history.push(n);if(history.length>3)history.shift();
+   const mid=history.slice().sort((a,b)=>a-b)[Math.floor(history.length/2)];
+   const reference=aim?.pitch??Math.round(mid),diff=Math.round(100*(mid-reference));
+   const name=pt(Math.round(mid)),label=Math.abs(diff)<=35?'No alvo':diff<0?'Abaixo':'Acima';
+   meter(name+' · '+Math.round(hz(mid))+' Hz · '+(diff>0?'+':'')+diff+' cents · '+label+(aim?' de '+pt(reference):''),diff);
+   if(player?.running&&aim&&context&&context.currentTime>=aim.after&&context.currentTime<aim.until)aim.values.push(diff);
+  }
+  c.frame=requestAnimationFrame(read);
+ }catch(err){if(c===capture)closeMic(pitchError(err))}
+}
+function tuner(){
+ return '<div class="v-tuner" data-tuner><button type="button" data-am="tune" aria-pressed="false">'+svg('mic')+'<span data-mic-label>Medir afinação</span></button><span data-read role="status" aria-live="off"></span><div data-scale hidden><div class="tune-scale"><i hidden></i></div><div class="tune-label"><span>Abaixo</span><span>No alvo</span><span>Acima</span></div></div><small>Use fones. Cante livremente ou acompanhe o piano. A voz fica no aparelho.</small></div>'
+}
+
+function halt(keepMic=false){
  generation++;cancelAnimationFrame(raf);
- mic?.getTracks().forEach(t=>t.stop());mic=null;
+ target=null;
+ if(!keepMic)closeMic();
  if(context){const old=context;context=null;old.close().catch(()=>{})}
  if(player)player.running=false;
 }
@@ -335,6 +416,7 @@ function mix(ctx){
 }
 async function audition(n){
  if(player?.running||n<12||n>119)return;
+ if(player)player.audition={pitch:n};
  try{
   if(!context)context=new AudioContext();
   const ctx=context;await ctx.resume();if(ctx!==context)return;
@@ -349,7 +431,7 @@ function showPlayer(msg){
  const out=host.querySelector('[data-feedback]');out.textContent=msg;
  const b=host.querySelector('[data-am="play"]');
  b.innerHTML=svg(player.running?'pause':'play');b.setAttribute('aria-label',player.running?'Pausar':'Play');
- host.querySelectorAll('.tuning input,.tuning button,.tuning select,.switch input,.piano button').forEach(n=>n.disabled=!!player.running);
+ host.querySelectorAll('.tuning input,.tuning button,.tuning select,.piano button').forEach(n=>n.disabled=!!player.running);
 }
 function illuminate(ev,it){
  host.querySelectorAll('.piano [data-pitch]').forEach(k=>{
@@ -383,11 +465,12 @@ function endPlayback(heard,good){
  const next=p.all&&following(p.id);
  if(next){
   player={id:next.id,all:true,at:0};
-  host.innerHTML=studio(current(),library[next.id]);
+  host.innerHTML=studio(current(),library[next.id]);if(capture)meter('Microfone ativo.');
   play(true);return;
  }
+ const measured=!!capture||heard>0;
  halt();player.at=0;player.finished=true;
- showPlayer(settings.microphone?(heard?good+' de '+heard+' notas medidas perto do alvo (±35 cents).':'Sem leitura clara da voz. Experimente fones.'):'Vocalize concluído. Repita ou avance.');
+ showPlayer(measured?(heard?good+' de '+heard+' notas medidas perto do alvo (±35 cents).':'Sem leitura clara da voz. Experimente fones.'):'Vocalize concluído. Repita ou avance.');
  host.querySelector('[data-caption]').textContent='Concluído ✓';
  host.querySelector('[data-progress]').value=1;
 }
@@ -395,13 +478,14 @@ async function play(continuing=false){
  if(!player)return;
  if(player.running){
   if(Number.isFinite(player.origin))player.at=Math.max(0,(context?.currentTime||0)-player.origin);
-  halt();showPlayer('Pausado. Toque em Play para continuar.');return
+  const wasMeasuring=!!capture;halt();showPlayer('Pausado. '+(wasMeasuring?'Microfone desligado. ':'')+'Toque em Play para continuar.');return
  }
  const p=player,it=library[p.id],a=current().analysis;
  const [lo,hi]=bounds(it);
- if(lo>hi){if(continuing)halt();showPlayer('A faixa confortável é estreita para este salto. Revise suas notas em Minha Voz.');return}
+ if(lo>hi){halt();showPlayer('A faixa confortável é estreita para este salto. Revise suas notas em Minha Voz.');return}
  const seq=score(it,a);
- if(!continuing)halt();
+ if(!continuing)halt(true);
+ p.audition=null;target=null;
  const token=generation;
  p.running=true;p.finished=false;p.origin=null;
  const panel=host.querySelector('.tuning');if(panel)panel.open=false;
@@ -411,19 +495,6 @@ async function play(continuing=false){
  try{
   const ctx=context||(context=new AudioContext());
   await ctx.resume();if(!alive())return;
-  let analyser,buf;
-  if(settings.microphone){
-   try{
-    if(!mic){
-     showPlayer('Permita o microfone ou pause para desligar a medição.');
-     const s=await navigator.mediaDevices.getUserMedia({audio:true});
-     if(!alive()){s.getTracks().forEach(t=>t.stop());return}mic=s;
-    }
-    analyser=ctx.createAnalyser();analyser.fftSize=4096;
-    ctx.createMediaStreamSource(mic).connect(analyser);buf=new Float32Array(analyser.fftSize);
-   }catch{if(!alive())return;settings.microphone=false;host.querySelector('[data-setting="microphone"]').checked=false;showPlayer('Microfone indisponível. O piano continua sem medição.')}
-  }
-  if(!alive())return;
   const bus=mix(ctx);
   let pos=seq.events.findLastIndex(ev=>ev.at<=p.at);
   if(pos<0||p.at>=seq.duration)pos=0;
@@ -448,9 +519,8 @@ async function play(continuing=false){
    }
   }
   }
-  if(analyser)showPlayer('Cante com fones para medir a afinação.');
-  if(!settings.microphone&&host.querySelector('[data-feedback]').textContent.startsWith('Preparando'))showPlayer('Ouça o acorde e cante junto com as teclas.');
-  let previous=null,last=0,heard=0,good=0,values=[];
+  showPlayer('Ouça o acorde e cante junto com as teclas.');
+  let previous=null,heard=0,good=0,values=[];
   const conclude=()=>{if(values.length>=2){values.sort((a,b)=>a-b);heard++;if(Math.abs(values[Math.floor(values.length/2)])<=35)good++}values=[]};
   function update(){
    if(!alive())return;
@@ -460,14 +530,10 @@ async function play(continuing=false){
    host.querySelector('[data-progress]').value=Math.max(0,elapsed/seq.duration);
    while(pos+1<seq.events.length&&seq.events[pos+1].at<=elapsed)pos++;
    const ev=seq.events[pos];if(elapsed<ev.at)return;
-   if(ev!==previous){conclude();previous=ev;illuminate(ev,it)}
-   if(!analyser||ev.index<0||elapsed-ev.at<Math.min(.185,ev.duration*.46)||elapsed-last<.085)return;
-   last=elapsed;analyser.getFloatTimeDomainData(buf);
-   const f=frequency(buf,ctx.sampleRate);
-   const feedback=host.querySelector('[data-feedback]');
-   if(!f||!Number.isFinite(f)){feedback.textContent='Aguardando voz…';return}
-   const n=69+12*Math.log2(f/440),c=Math.round((n-ev.pitches[0])*100);values.push(c);
-   feedback.textContent=pt(Math.round(n))+' · '+(c>0?'+':'')+c+' cents · '+(Math.abs(c)<=35?'No alvo':c<0?'Abaixo':'Acima');
+   if(ev!==previous){
+    conclude();previous=ev;illuminate(ev,it);
+    target=ev.index<0?null:{pitch:ev.pitches[0],values,after:origin+ev.at+Math.min(.17,ev.duration*.4),until:origin+ev.at+ev.duration};
+   }
   }
   update()
  }catch{if(alive()){halt();showPlayer('Não foi possível iniciar o áudio. Toque em Play novamente.')}}
@@ -520,7 +586,6 @@ function draw(){
    '<button data-am="start" class="v-primary full">'+svg('play')+(total===5?'Repetir preparação':total?'Continuar preparação':'Começar preparação')+'</button>'+
    '<div class="duration">'+[5,10,15].map(n=>'<button data-am="minutes:'+n+'" aria-pressed="'+(x.minutes===n)+'">~'+n+' min</button>').join('')+'</div>'+
    list.slice(0,expanded?list.length:5).map((it,i)=>exerciseCard(it,i,x)).join('')+
-   (expanded?'':controls('exercise:vu','▷ Treinar a escala em VU','full'))+
    controls('expand',expanded?'Mostrar só os prioritários ↑':'Ver todos os exercícios recomendados ↓','soft full')+
    '<div class="v-info"><h2>Agora cante a música</h2><p>Escolha uma frase. Cante com MU, repita só as vogais e depois use as palavras no mesmo pulso.</p><a class="full" href="'+urlFor(x.id)+(a?.sections?.[0]?'&amp;t='+a.sections[0].start+'s':'')+'" target="_blank" rel="noopener noreferrer">Abrir trecho no YouTube ↗</a></div>'+
    '<small>Use uma região confortável. Se houver dor ou esforço persistente, pare.</small>'+controls('reset','Reiniciar progresso','soft full');
@@ -544,7 +609,7 @@ function keyLabel(s){
  return match?pt(midi(match[1]+'4')).replace(/\d/g,'')+(['m','minor','menor'].includes(match[2])?' menor':' maior'):s||'—'
 }
 function metrics(values){return '<div class="v-metrics">'+values.map(([k,v])=>'<div><small>'+k+'</small><b>'+e(v)+'</b></div>').join('')+'</div>'}
-const shapes={play:'M6 4L20 12L6 20Z',pause:'M8 5v14M16 5v14',back:'M20 12H4m7-7-7 7 7 7',notes:'M3 6h9M3 12h8M3 18h6M16 17V4l5 1M16 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0',check:'M5 12l5 5L20 7',again:'M4 10a8 8 0 1 1 1 7M4 4v6h6',next:'M5 4l12 8-12 8zM19 4v16',focus:'M12 2C13 8 6 9 9 14c2-1 4-3 4-6 4 3 6 6 5 9a7 7 0 1 1-13-4',settings:'M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4v4m8 2v4m-8 2v4'};
+const shapes={mic:'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8',play:'M6 4L20 12L6 20Z',pause:'M8 5v14M16 5v14',back:'M20 12H4m7-7-7 7 7 7',notes:'M3 6h9M3 12h8M3 18h6M16 17V4l5 1M16 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0',check:'M5 12l5 5L20 7',again:'M4 10a8 8 0 1 1 1 7M4 4v6h6',next:'M5 4l12 8-12 8zM19 4v16',focus:'M12 2C13 8 6 9 9 14c2-1 4-3 4-6 4 3 6 6 5 9a7 7 0 1 1-13-4',settings:'M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4v4m8 2v4m-8 2v4'};
 function svg(k){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+shapes[k]+'"/></svg>'}
 function iconBtn(cmd,title,icon,cls=''){return '<button type="button" data-am="'+cmd+'" aria-label="'+e(title)+'" class="v-icon '+cls+'">'+svg(icon)+'</button>'}
 function exerciseCard(it,i,x){
@@ -572,7 +637,7 @@ function studio(x,it){
  const select=(id,title,options,current)=>'<label>'+title+'<select data-setting="'+id+'">'+options.map(([k,label])=>'<option value="'+k+'" '+(current===k?'selected':'')+'>'+label+'</option>').join('')+'</select></label>';
  return '<section class="am detail studio"><div class="v-player"><div class="v-intro"><div class="v-row"><h2>'+it.name+'</h2>'+controls('exit','Sair','exit')+'</div><small>'+it.phase+' · '+it.level+' · '+bpm(it)+' BPM · '+time(Math.round(60*cycleBeats(it)/bpm(it)))+' por repetição</small><p>'+it.why+'</p></div><div class="play-body"><p class="guide">'+it.how+'</p><div class="units">'+it.syllables.map((s,i)=>'<span data-unit="'+i+'">'+s+'<small style="display:block;color:inherit;font-size:.7em">'+pt(base+it.offsets[i])+'</small></span>').join('')+'</div>'+
  keyboard(base,peak,base)+'<div class="v-caption" data-caption>Base · '+pt(base)+'</div><small data-audition>Toque nas teclas para ouvir. Cante junto com o piano.</small>'+
- '<div class="switches">'+toggle('voice','Voz guia sintética')+toggle('beat','Batida')+toggle('microphone','Medir afinação')+'</div>'+
+ '<div class="switches">'+toggle('voice','Voz guia sintética')+toggle('beat','Batida')+'</div>'+tuner()+
  '<details class="tuning"><summary>'+svg('settings')+' Ajustes</summary><div class="v-set">'+controls('lower','− 1 semitom')+'<b>'+pt(base)+'</b>'+controls('higher','+ 1 semitom')+'</div>'+
  select('tempo','Andamento',[[0,'Original · '+it.bpm+' BPM'],...[48,54,60,66,72,78,84,90,96,108].map(n=>[n,n+' BPM'])],settings.tempo)+
  select('reps','Repetições',[[0,'Conforme o plano'],...[1,2,3,4,6,8,12,18].map(n=>[n,n===1?'1 vez':n+' vezes'])],settings.reps)+
@@ -583,13 +648,14 @@ function studio(x,it){
  controls('complete','Concluir e avançar','soft full')+'</div></div></section>';
 }
 function refreshSettings(){
- halt();player.at=0;player.finished=false;host.innerHTML=studio(current(),library[player.id]);
+ halt(true);player.at=0;player.finished=false;player.audition=null;host.innerHTML=studio(current(),library[player.id]);if(capture)meter('Microfone ativo.');
  host.querySelector('.tuning').open=true
 }
 document.addEventListener('change',ev=>{
  const field=ev.target,id=field.dataset?.setting;
- if(!player||player.running||!host?.contains(field)||!Object.hasOwn(settings,id))return;
+ if(!player||!host?.contains(field)||!Object.hasOwn(settings,id))return;
  if(field.type==='checkbox'){settings[id]=field.checked;return}
+ if(player.running)return;
  settings[id]=Number(field.value);refreshSettings()
 });
 function setStatus(msg){status=msg;draw()}
@@ -644,7 +710,8 @@ function click(cmd){
  }
  if(cmd==='exit'){stop();draw();window.scrollTo(0,0);return}
  if(cmd==='play'){play();return}
- if(cmd==='restart'){halt();player.at=0;play();return}
+ if(cmd==='tune'){toggleMic();return}
+ if(cmd==='restart'){halt(true);player.at=0;play();return}
  if(cmd==='lower'||cmd==='higher'){
   const it=library[player.id],now=rootFor(it,current().analysis,0);
   const [lo,hi]=bounds(it);

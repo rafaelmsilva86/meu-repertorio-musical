@@ -14,7 +14,7 @@ for(const it of exercises){
  const seq=score(it,a);assert.equal(seq.events.length,(it.offsets.length+2)*6);
  assert.equal(it.offsets.length,it.syllables.length);
  assert.equal(seq.cycle,it.id==='vu'?11:9);
- if(it.id==='vu')assert.equal(seq.events.filter(e=>e.r===0&&e.index>=0).map(e=>e.pitches[0]).join(','),'60,62,64,67,64,62,60');
+ if(it.id==='vu')assert.equal(seq.events.filter(e=>e.r===0&&e.index>=0).map(e=>e.pitches[0]-e.root).join(','),'0,2,4,7,4,2,0');
  let prev;
  for(const ev of seq.events){
   if(prev&&prev.index!==-1)assert.ok(Math.abs(ev.at-prev.at-prev.duration)<1e-7);
@@ -33,4 +33,4 @@ for(const it of exercises){
 console.log({count,peak,maxCents});
 assert.ok(peak<.9);
 go('vu',{low:'C3',high:'E4'});for(const it of exercises)assert.ok(score(it,a).events.flatMap(e=>e.pitches).every(n=>n<=64&&n>=48));
-go('resumo');assert.match(host.innerHTML,/Lá4/);go('preparacao');assert.match(host.innerHTML,/Treinar a escala em VU/);go('piano');assert.match(host.innerHTML,/Quinta em balanço/);console.log('OK');
+go('resumo');assert.match(host.innerHTML,/Lá4/);go('preparacao');assert.doesNotMatch(host.innerHTML,/Treinar a escala em VU/);assert.equal((host.innerHTML.match(/v-ex priority/g)||[]).length,5);go('piano');assert.match(host.innerHTML,/Quinta em balanço/);console.log('OK');
