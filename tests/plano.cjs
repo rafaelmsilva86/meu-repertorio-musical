@@ -44,7 +44,16 @@ async function tick(seconds){
  },segment:2};
  const restore=x=>{app.shortcut('#preparacao?v='+x.id);app.render(host,{low:'C3',high:'E4'},{items:[x]},()=>true)};
  restore(stored);
- assert.match(host.innerHTML,/Plano provisório/);assert.match(host.innerHTML,/t=36s/);
+ assert.match(host.innerHTML,/antiga sem validação/);assert.match(host.innerHTML,/F3 · C5/);
+ assert.equal(app.eligible(t.current()),false);
+ await click('tab:analysis');assert.doesNotMatch(host.innerHTML,/Suba |Baixe |t=36s/);
+ await click('tab:train');assert.match(host.innerHTML,/Sem dados de canto suficientes/);
+ Object.assign(stored.analysis,{engine:'18.0',layout:'alternating'});
+ stored.analysis.sections.forEach((s,i)=>s.cue=['agility','projection','dynamics'][i]);
+ restore(stored);
+ assert.equal(t.current().analysis.low,'');assert.equal(t.current().analysis.high,'');
+ assert.equal(app.evidence(t.current()).demands.join(),'agility,projection');
+ assert.match(host.innerHTML,/t=36s/);
  assert.doesNotMatch(host.innerHTML,/3:33|t=213s|Outro/);
  assert.equal(ids(t.current()),'soft,flow,rhythm,turn,transfer');
  await click('section:1');assert.match(host.innerHTML,/t=139s/);

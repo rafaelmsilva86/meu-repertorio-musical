@@ -1,5 +1,5 @@
-const prefix='meu-repertorio-musical-'+self.registration.scope,version=prefix+'-v17'
-const assets=['./','index.html','style.css','rotina.js','app.js','cadastro.js','device.js','pitch.js','ornaments.js','diary.js','analysis.js','manifest.webmanifest','192.png','512.png',...[1,2,3,4,5].map(i=>'catalogo/'+i+'.json')]
+const prefix='meu-repertorio-musical-'+self.registration.scope,version=prefix+'-v18'
+const assets=['./','index.html','style.css','rotina.js','app.js','cadastro.js','device.js','pitch.js','ornaments.js','diary.js','analysis.js','acoustics.js','manifest.webmanifest','192.png','512.png',...[1,2,3,4,5].map(i=>'catalogo/'+i+'.json')]
 self.addEventListener('install',e=>e.waitUntil(caches.open(version).then(c=>c.addAll(assets.map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting())))
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(prefix+'-v')&&k!==version).map(k=>caches.delete(k)))).then(()=>self.clients.claim())))
 self.addEventListener('fetch',e=>{

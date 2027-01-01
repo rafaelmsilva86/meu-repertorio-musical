@@ -95,5 +95,24 @@ const data=()=>JSON.parse(mem.get('repertorio.pro.v1'));
  await press('catalog');assert.match(html(),/Meus Favoritos/);
  click('theme');assert.equal(data().theme,'claro');click('theme');assert.equal(data().theme,'escuro');
 
+ const ctx={Float32Array,Float64Array,self:{},Math};
+ vm.runInNewContext(read('acoustics.js'),ctx);
+ Object.assign(env,{setInterval,clearInterval});
+ env.OfflineAudioContext=class{async decodeAudioData(bytes){const a=new Float32Array(bytes);return {duration:a.length/12000,sampleRate:12000,numberOfChannels:1,length:a.length,getChannelData:()=>a}}};
+ env.Worker=class{terminate(){}postMessage(data){ctx.self.postMessage=result=>this.onmessage({data:result});ctx.self.onmessage({data:{...data,pcm:new Float32Array(data.pcm)}})}};
+ const samples=Float32Array.from({length:12000*6},(_,i)=>.2*Math.sin(2*Math.PI*[130.8128,164.81,196,261.626][Math.floor(i/18000)]*i/12000));
+ const solo={name:'A.wav',size:samples.byteLength,arrayBuffer:async()=>samples.buffer};
+ click('analysis');await t.submit({dataset:{amForm:'audio'},data:{solo}});
+ const file=()=>data().analysis.items.find(x=>x.id.startsWith('local-'));
+ assert.ok(file(),html().slice(0,450));assert.equal(file().analysis.engine,'18.0');
+ assert.equal(file().analysis.stats.span,12);assert.equal(file().analysis.low,'C3');assert.equal(file().analysis.high,'C4');
+ assert.ok(env.AnalysisMusic.eligible(file()));assert.ok(env.AnalysisMusic.recommended(file()).length);
+ await press('tab:analysis');assert.match(html(),/12 semitons/);assert.doesNotMatch(html(),/youtu.be|youtube.com/);
+ await t.submit({dataset:{amForm:'audio'},data:{solo}});
+ run("state=validate(JSON.parse(JSON.stringify(state)));save()");
+ assert.equal(file().versions.length,1);assert.deepEqual(file().analysis,file().versions[0].analysis);
+ await t.submit({dataset:{amForm:'audio'},data:{solo:{...solo,arrayBuffer:async()=>new Float32Array(samples.length).buffer}}});
+ assert.equal(file().versions.length,1);
+ click('go:5');assert.match(html(),/A.wav/);
  console.log('OK · '+list.length+' músicas, navegação, favoritos, dados antigos, 31 exercícios, 16 novas guias, correção, interrupção, percepção, offline');
 })().catch(e=>{console.error(e.stack.slice(0,680));process.exitCode=1})
