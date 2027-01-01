@@ -35,7 +35,7 @@ try{let data=localStorage.getItem(key);if(data)state=JSON.parse(data)}catch{bloc
 function save(){try{if(blocked)throw Error();localStorage.setItem(key,JSON.stringify(state));return true}catch{alert('Não foi possível gravar neste navegador. Exporte seu backup antes de sair.');return false}}
 function toast(s){clearTimeout(noticeTimer);$('#toast').textContent=s;noticeTimer=setTimeout(()=>$('#toast').textContent='',3200)}
 function theme(){let d=document.documentElement;d.dataset.theme=state.theme;d.dataset.size=state.size;d.dataset.reduce=!!state.reduce;d.style.fontSize=[100,115,130][state.size]+'%';$('meta[name=theme-color]').content=getComputedStyle(d).getPropertyValue('--bg')}
-function all(){return [...base.map(x=>state.edits[x.id]||x),...Object.values(state.edits).filter(x=>x.id.startsWith('u'))].filter(x=>!state.deleted.includes(x.id))}
+function all(){return [...Object.values(state.edits).filter(x=>x.id.startsWith('u')).reverse(),...base.map(x=>state.edits[x.id]||x)].filter(x=>!state.deleted.includes(x.id))}
 const get=id=>all().find(x=>x.id===id),meta=id=>state.meta[id]||{},listOf=k=>[...new Set(all().map(x=>x[k]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt'))
 const cleanFilter=()=>({q:'',g:'Todas',sub:'Todas',level:'Todas',era:'Todas',sort:'Seleção',status:'Todas',limit:24})
 let f=cleanFilter(),quick=null,lastPanel='',returnSong=false
@@ -81,7 +81,7 @@ function up(){
  else modal.close()
 }
 modal.oncancel=e=>{e.preventDefault();up()}
-modal.onclose=()=>{if(!modal.open){stopMic();quick=null;returnSong=false;lastPanel=''}}
+modal.onclose=()=>{if(!modal.open){cancelLookup();stopMic();quick=null;returnSong=false;lastPanel=''}}
 function switchIcon(){
  const dark=state.theme==='escuro'
  return button('theme',dark?'Usar tema branco':'Usar tema escuro','icon mode',dark?'sun':'moon')
@@ -189,7 +189,7 @@ function matchesFor(f,page){
  state.logs.forEach((x,i)=>{if(!recent.has(x.id))recent.set(x.id,i)})
  let arr=all().filter(x=>(page!==3||meta(x.id).fav)&&['g','sub','level','era'].every(k=>f[k]==='Todas'||x[k]===f[k])&&
  (f.status==='Todas'||(f.status==='Favoritas'?meta(x.id).fav:recent.has(x.id)===(f.status==='Praticadas')))&&
- norm([x.t,x.a,x.tags,x.g,x.sub].join(' ')).includes(q))
+ norm([x.t,x.a,x.tags,x.g,x.sub,x.composer].join(' ')).includes(q))
  let k=f.sort==='Artista'?'a':'t'
  if(f.sort!=='Seleção')arr.sort((x,y)=>f.sort==='Dificuldade'?((levels.indexOf(x.level)||4)-(levels.indexOf(y.level)||4)):f.sort==='Prática recente'?(recent.get(x.id)??1e8)-(recent.get(y.id)??1e8):x[k].localeCompare(y[k],'pt'))
  return arr
@@ -218,6 +218,7 @@ function song(id){
  selected=id
  let m=meta(id),last=state.logs.find(l=>l.id===id)
  popup('Ficha musical','<div class="row"><span class="avatar">'+esc(x.a.split(' ').slice(0,2).map(t=>t[0]).join('').toUpperCase())+'</span><div><h1>'+esc(x.t)+'</h1>'+esc(x.a)+'</div>'+heart(id)+'</div><p class="note">'+esc([x.g,x.sub,x.era,x.year].filter(Boolean).join(' · '))+'</p><p><em>'+esc(x.level)+'</em> · '+(x.level==='Não avaliada'?'sem avaliação':'estimativa geral')+'</p>'+
+ (x.composer?'<p class="note">Composição · '+esc(x.composer)+'</p>':'')+
  '<div class="links">'+(page===2?[2,0,1]:[0,1,2]).map(j=>{let l=x.links[j];return '<a target="_blank" rel="noopener noreferrer" class="'+(j===2?'primary':'')+'" href="'+esc(l.url)+'">'+icon(['text','play','mic'][j])+'<span>'+actions[j]+'<small>'+esc(l.status)+'</small></span>'+icon('out')+'</a>'}).join('')+'</div>'+
  '<p>Meu tom · <b>'+esc(m.tone||'A definir')+'</b></p><p class="note">'+(last?'Última prática em '+fmt(last.date)+' · '+esc(last.comfort):'Ainda não praticada')+'</p>'+
  (m.notes?'<p>'+esc(m.notes)+'</p>':'')+
@@ -225,11 +226,144 @@ function song(id){
  '<details><summary>Versão e referências</summary><p>'+esc(x.version||'Versão não especificada')+' · Tom da versão: '+esc(x.key||'não informado')+'</p><p>'+esc(x.tags)+'</p><p class="note">Época aproximada. Confira a tonalidade na versão escolhida. Teste um trecho confortável sem imitar o timbre. Interrompa se sentir desconforto.</p>'+
  (x.source?'<a target="_blank" rel="noopener noreferrer" href="'+esc(x.source)+'">Ver fonte do catálogo</a>':'')+x.links.map((l,j)=>'<p class="note">'+actions[j]+' · '+esc(l.status)+' · '+esc(l.date||'sem conferência')+'</p>').join('')+'</details><div class="actions">'+button('edit','Editar')+button('delete','Excluir')+'</div>','song')
 }
+// Cadastro rápido. A consulta pertence ao formulário aberto e ao último link colado.
+let lookup=null
+function cancelLookup(){if(lookup){clearTimeout(lookup.timer);lookup.abort.abort();lookup=null}}
+function quickAdd(){
+ cancelLookup()
+ selected=''
+ const groups=[...new Set([...categories,...listOf('g')])]
+ popup('Adicionar música','<form data-kind="import">'+
+ field('video','Link do YouTube','','text','required inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Cole o link da música ou do karaokê"')+
+ '<div data-found role="status"></div>'+
+ sel('genre','Categoria',['Automática',...groups],'Automática')+
+ '<div data-preview hidden><div class="import-card"><div data-title></div><small data-credit></small>'+
+ '<button type="button" data-type></button></div>'+
+ '<details data-correct><summary>Ajustar dados</summary>'+
+ field('t','Música','','text','maxlength="150"')+field('a','Artista','','text','maxlength="150"')+
+ field('composer','Composição','','text','maxlength="300"')+field('year','Ano de lançamento','','number','min="1000" max="2100"')+
+ '</details></div><p class="note" data-help></p><button class="primary full" disabled>Salvar música</button></form>'+
+ button('manualAdd','Cadastrar manualmente','full')+
+ '<small class="import-source">Consulta de dados públicos no YouTube e no MusicBrainz. Sem uso de IA.</small>','import')
+ const form=modal.querySelector('form'),el=n=>form.elements.namedItem(n),find=s=>form.querySelector(s)
+ const hint=find('[data-found]'),preview=find('[data-preview]'),saveBtn=find('.primary'),details=find('[data-correct]')
+ const active=q=>q===lookup&&form.isConnected&&modal.open
+ function update(q){
+  if(!active(q)||!q.data)return
+  const title=el('t').value.trim(),artist=el('a').value.trim()
+  const match=all().find(x=>Cadastro.key(x.a)===Cadastro.key(artist)&&Cadastro.key(x.t)===Cadastro.key(title))
+  q.existing=match?.id
+  q.group=el('genre').value==='Automática'?(match?.g||Cadastro.genre(artist,q.data.videoTitle,all(),categories)):el('genre').value
+  find('[data-title]').textContent=title||'Informe a música'
+  find('[data-credit]').textContent=[artist||'Informe o artista',q.group,el('year').value,el('composer').value&&'Composição · '+el('composer').value].filter(Boolean).join(' · ')
+  const type=find('[data-type]')
+  type.textContent=(q.kara?'Karaokê':'Ouvir música')+' · Trocar'
+  type.setAttribute('aria-label','Destino do link · '+(q.kara?'Karaokê':'Ouvir música')+'. Toque para trocar')
+  const slot=q.kara?2:1
+  find('[data-help]').textContent=!q.group?'Escolha uma categoria para continuar.':match?'Já existe uma ficha. Ao salvar, você troca apenas o link de “'+actions[slot]+'” e mantém os outros dados.':q.extra?'Buscando ano e composição. Você já pode salvar.':''
+  saveBtn.textContent=match?'Atualizar link da ficha':'Salvar música'
+  if(q.saving){saveBtn.textContent='Salvando…';saveBtn.disabled=true}else saveBtn.disabled=false
+ }
+ find('[data-type]').onclick=()=>{if(lookup?.data){lookup.kara=!lookup.kara;update(lookup)}}
+ form.addEventListener('input',ev=>{
+  if(ev.target.name!=='video'){
+   if(lookup?.data){
+    lookup.touched.add(ev.target.name)
+    if(['t','a'].includes(ev.target.name)){
+     for(const k of ['year','composer'])if(!lookup.touched.has(k))el(k).value=''
+    }
+    update(lookup)
+   }
+   return
+  }
+  cancelLookup()
+  for(const name of ['t','a','composer','year'])el(name).value=''
+  saveBtn.disabled=true;saveBtn.textContent='Salvar música';details.open=false;preview.hidden=true;find('[data-help]').textContent=''
+  const raw=ev.target.value.trim(),id=AnalysisMusic.videoId(raw)
+  hint.textContent=!raw?'':id?'Identificando a música…':'Cole o endereço completo de um vídeo do YouTube.'
+  if(!id)return
+  const q=lookup={id,abort:new AbortController(),touched:new Set()}
+  const same=all().find(x=>x.links.some(l=>AnalysisMusic.videoId(l.url)===id))
+  if(same){
+   hint.textContent='Este vídeo já está no repertório.'
+   q.same=same.id;saveBtn.disabled=false;saveBtn.textContent='Abrir '+same.t;return
+  }
+  q.timer=setTimeout(async()=>{
+   const saved=state.analysis?.items?.find(x=>x.id===id&&x.title&&x.title!=='Vídeo '+id)
+   let data
+   try{
+    const video=saved?{title:saved.title}:await Cadastro.video(id,q.abort.signal)
+    if(!active(q))return
+    data=Cadastro.parse(video,all(),categories)
+    hint.textContent=''
+   }catch{
+    if(!active(q))return
+    data={t:'',a:'',kara:false,videoTitle:'',channel:''}
+    hint.textContent='Não consegui ler o vídeo. Confira o link ou preencha música e artista abaixo.'
+   }
+   q.data=data;q.kara=data.kara;preview.hidden=false
+   for(const k of ['t','a','composer','year'])el(k).value=data[k]||''
+   details.open=!data.t||!data.a
+   q.extra=!!(data.t&&data.a&&!all().some(x=>Cadastro.key(x.a)===Cadastro.key(data.a)&&Cadastro.key(x.t)===Cadastro.key(data.t)))
+   update(q)
+   if(!q.extra)return
+   try{
+    await Cadastro.enrich(data,q.abort.signal,(k,v)=>{
+     if(!active(q)||q.touched.has(k)||q.touched.has('t')||q.touched.has('a'))return
+     el(k).value=v;update(q)
+    })
+   }catch{}finally{
+    const pending=q.saving;q.saving=false;q.extra=false;update(q)
+    if(pending&&active(q))form.requestSubmit()
+   }
+  },280)
+ })
+ form.addEventListener('change',ev=>{if(ev.target.name==='genre'&&lookup)update(lookup)})
+ el('video').focus({preventScroll:true})
+}
+function saveImport(form,d){
+ const q=lookup
+ if(!q||q.id!==AnalysisMusic.videoId(d.video))return
+ if(q.same){const id=q.same;cancelLookup();song(id);return}
+ if(!q.data||q.saving)return
+ const message=s=>form.querySelector('[data-found]').textContent=s
+ if(!d.t||!d.a){
+  form.querySelector('details').open=true
+  message('Informe o título e o artista.');form.elements.namedItem(d.t?'a':'t').focus();return
+ }
+ if(!q.group){message('Escolha a categoria musical.');form.elements.namedItem('genre').focus();return}
+ if(q.extra){
+  q.saving=true
+  const btn=form.querySelector('.primary');btn.disabled=true;btn.textContent='Salvando…'
+  return
+ }
+ const existing=all().find(x=>Cadastro.key(x.a)===Cadastro.key(d.a)&&Cadastro.key(x.t)===Cadastro.key(d.t))
+ if(existing?.id!==q.existing){message('Confira os dados antes de salvar.');return}
+ const id=existing?.id||'u'+crypto.randomUUID(),slot=q.kara?2:1
+ const url='https://www.youtube.com/watch?v='+q.id
+ const era=d.year?(+d.year<1960?eras[1]:'Anos '+Math.floor(Number(d.year)/10)*10):eras[0]
+ const entry=existing?{...existing,links:[...existing.links]}:{
+  id,t:d.t,a:d.a,g:q.group,sub:'',year:d.year,composer:d.composer,
+  era:eras.includes(era)?era:eras[0],level:levels[0],tags:'',version:q.data.videoTitle,key:'',source:'',
+  links:actions.map((_,j)=>linkFor(d,j))
+ }
+ entry.links[slot]={url,status:q.data.videoTitle?'Vídeo do YouTube':'Link informado',date:localDate()}
+ const previous=state.edits[id]
+ state.edits[id]=entry
+ if(!save()){
+  if(previous)state.edits[id]=previous;else delete state.edits[id]
+  return
+ }
+ cancelLookup()
+ if(page===1||page===2)f={...cleanFilter(),g:entry.g}
+ render();song(id)
+ toast(existing?'Link atualizado':'Música salva em '+entry.g)
+}
 function edit(x={}){
  selected=x.id||''
  popup(x.id?'Editar música':'Adicionar música',form('edit',field('t','Música',x.t,'text','required maxlength="150"')+field('a','Artista',x.a,'text','required maxlength="150"')+
  ['g','sub'].map((k,j)=>field(k,j?'Subcategoria':'Categoria musical',x[k],'text','list="d'+k+'" '+(j?'':'required'))+'<datalist id="d'+k+'">'+listOf(k).map(s=>'<option value="'+esc(s)+'"></option>').join('')+'</datalist>').join('')+
- field('tags','Etiquetas',x.tags)+sel('era','Época',eras,x.era)+field('year','Ano conhecido',x.year,'number','min="1000" max="2100"')+sel('level','Dificuldade',levels,x.level)+field('version','Versão',x.version)+field('key','Tom da versão',x.key)+
+ field('composer','Composição',x.composer,'text','maxlength="300"')+field('tags','Etiquetas',x.tags)+sel('era','Época',eras,x.era)+field('year','Ano conhecido',x.year,'number','min="1000" max="2100"')+sel('level','Dificuldade',levels,x.level)+field('version','Versão',x.version)+field('key','Tom da versão',x.key)+
  '<p class="note">Deixe os links em branco para criar pesquisas automáticas. Use endereços HTTPS.</p>'+actions.map((txt,j)=>field('link'+j,txt,x.links?.[j].status.includes('Pesquisa')?'':x.links?.[j].url,'url')).join('')+area('notes','Observações',meta(selected).notes),'Salvar música'))
 }
 function localDate(){let d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
@@ -350,6 +484,7 @@ modal.onsubmit=e=>{
  e.preventDefault()
  let d=Object.fromEntries([...new FormData(e.target)].map(([k,v])=>[k,v.trim()])),kind=e.target.dataset.kind
  let id=selected,m=meta(id)
+ if(kind==='import')return saveImport(e.target,d)
  if(kind==='settings'){
  state.theme={'Escuro Suave':'escuro','Conforto Visual':'areia','Claro Suave':'claro'}[d.theme];state.size=['Normal','Grande','Extragrande'].indexOf(d.size);if(state.reduce!==(d.reduce==='Sim')){paused=false;manualPlay=false};state.reduce=d.reduce==='Sim'
  }else if(kind==='edit'){
@@ -359,7 +494,7 @@ modal.onsubmit=e=>{
  let links=actions.map((_,j)=>{
  let url=d['link'+j];delete d['link'+j]
  if(!url)return linkFor(d,j)
- if(old&&url===old.links[j].url)return same?old.links[j]:linkFor(d,j)
+ if(old&&url===old.links[j].url)return old.links[j]
  return {url,status:'Pendente de verificação'}
  })
  if(links.some(l=>!external(l.url)))return alert('Utilize links HTTPS válidos.')
@@ -409,7 +544,8 @@ document.addEventListener('click',e=>{
  case 'go':go(+arg);break
  case 'cat':go(1,{g:arg});break
  case 'settings':settings();break
- case 'add':edit();break
+ case 'add':quickAdd();break
+ case 'manualAdd':cancelLookup();edit();break
  case 'edit':edit(get(selected));break
  case 'close':modal.close();break
  case 'song':song(arg);break

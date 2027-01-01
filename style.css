@@ -403,3 +403,11 @@ main:has(.am.detail){padding:0 15px calc(22px + env(safe-area-inset-bottom))}
 .am.detail .v-ex h3,.am.detail .intro p{overflow-wrap:anywhere}
 .am.detail .v-ex summary{min-height:36px;cursor:pointer}
 .am.detail .v-ex a.full, a.am-entry{display:flex;justify-content:center;align-items:center;min-height:46px;text-align:center;border:1px solid var(--line);color:var(--accent);border-radius:16px}
+dialog[data-panel=import] [hidden]{display:none}
+dialog[data-panel=import] [data-found]:not(:empty){margin:0 0 12px;font-size:.88rem;color:var(--muted)}
+.import-card{background:var(--lift);border-radius:16px;padding:14px;line-height:1.5}
+.import-card [data-title]{font-weight:700;font-size:1.12rem}
+.import-card button{background:var(--card);color:var(--accent);min-height:44px;margin-top:10px;font-size:.86rem}
+dialog[data-panel=import] details{margin:0;padding:6px 0}
+dialog[data-panel=import] summary{padding:10px 0;color:var(--accent)}
+.import-source{font-size:.76rem;text-align:center;margin:12px 0}

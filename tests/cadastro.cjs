@@ -1,0 +1,43 @@
+// Execute com node tests/cadastro.cjs. Somente metadados simulados.
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm')
+const load=name=>fs.readFileSync(name+'.js','utf8')
+const box={addEventListener(){},querySelector(){return box},close(){}}
+const env={document:box,history:{},window:{addEventListener(){}},matchMedia:()=>box,structuredClone,crypto,location:{search:''},URL,URLSearchParams,AbortController,setTimeout,clearTimeout,localStorage:{getItem(){},setItem(k,s){env.persisted=s}}}
+vm.createContext(env)
+for(const file of ['analysis','cadastro'])vm.runInContext(load(file),env)
+Object.assign(env,env.window)
+vm.runInContext(load('app').replace(/boot\(\)\s*$/,'')+'\nthis.test={categories,all,validate,saveImport,set:q=>lookup=q,init:arr=>{base=arr;render=()=>{};song=()=>{};toast=()=>{}},state}',env)
+const {test:t,Cadastro:c}=env
+const list=[1,2,3,4,5].flatMap(i=>JSON.parse(fs.readFileSync('catalogo/'+i+'.json')))
+t.init(list)
+const read=(title,author_name='')=>c.parse({title,author_name},list,t.categories)
+const hj=read('Henrique e Juliano - LIBERDADE PROVISÓRIA - DVD Ao Vivo No Ibirapuera','Henrique e Juliano')
+assert.equal(hj.g,'Sertanejo');assert.equal(hj.t,'LIBERDADE PROVISÓRIA');assert.equal(hj.year,'');assert.equal(hj.composer,'')
+const other=read('KARAOKÊ | Carta Aberta - Henrique & Juliano (Karaokê)','Canal de karaokê')
+assert.ok(other.kara);assert.equal(other.t,'Carta Aberta');assert.equal(other.g,'Sertanejo')
+const duo=read('Wesley Safadão e Zé Vaqueiro - Cê Volta - Meu Forró É Mundo')
+assert.equal(duo.g,'Forró e piseiro');assert.equal(duo.t,'Cê Volta')
+assert.equal(read('Nova música','Canal de karaokê').a,'')
+assert.equal(read('Nome Desconhecido - Canção (Ao Vivo)').g,'')
+assert.equal(read('Música (Ao Vivo)','Henrique e Juliano - Topic').a,'Henrique e Juliano')
+assert.equal(c.key('Henrique & Juliano'),c.key('Henrique e Juliano'))
+const rec=y=>({title:hj.t,'artist-credit':[{name:hj.a}],'first-release-date':y})
+assert.equal(c.candidate(hj,{recordings:[rec('2019-10-10')]}).year,'2019')
+assert.equal(c.candidate(hj,{recordings:[rec('2019'),rec('2020')]}).year,'')
+assert.equal(c.authors({relations:[{type:'performance',work:{relations:[{type:'composer',artist:{name:'Compositor'}},{type:'producer',artist:{name:'Produtor'}}]}}]}),'Compositor')
+const n=t.all().length
+function add(id,d,kara,group,existing){
+ t.set({id,data:d,group,kara,existing,abort:new AbortController()})
+ t.saveImport({},{...d,video:'https://m.youtube.com/watch?v='+id})
+}
+add('testVideo01',hj,false,'Sertanejo')
+assert.equal(t.all().length,n+1)
+const added=t.all()[0];assert.match(added.links[1].url,/watch.v=testVideo01/);assert.match(added.links[2].url,/results/);assert.equal(added.g,'Sertanejo')
+const original=list.find(x=>x.t==='Carta Aberta'&&x.a===hj.a)
+add('testVideo02',other,true,'Sertanejo',original.id)
+const updated=t.all().find(x=>x.id===original.id)
+assert.match(updated.links[2].url,/watch.v=testVideo02/);assert.equal(updated.links[1].url,original.links[1].url);assert.equal(t.all().length,n+1)
+add('testVideo03',{...duo,year:'2026',composer:'Autor'},true,'Hits e festa')
+assert.equal(t.all()[0].era,'Anos 2020');assert.equal(t.all()[0].g,'Hits e festa')
+vm.runInContext('validate(JSON.parse(persisted))',env)
+console.log('OK · título, cantor, categoria, ano, autoria, cadastro, versão de karaokê, duplicidade e backup')
