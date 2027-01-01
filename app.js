@@ -422,7 +422,8 @@ async function listen(guided=false){
  el.textContent='Aguardando permissão…'
  const audio=new AudioContext();ctx=audio;await audio.resume()
  if(token!==session)return
- let s=await navigator.mediaDevices.getUserMedia({audio:true})
+ const audioOpts=guided?{echoCancellation:{ideal:false},noiseSuppression:{ideal:false},channelCount:{ideal:1}}:true
+ let s=await navigator.mediaDevices.getUserMedia({audio:audioOpts})
  if(token!==session){s.getTracks().forEach(t=>t.stop());return}
  stream=s
  let an=audio.createAnalyser();an.fftSize=4096
@@ -431,8 +432,12 @@ async function listen(guided=false){
  function update(){
  if(token!==session)return
  an.getFloatTimeDomainData(a)
+ if(scan){
+  const rms=signalLevel(a)
+  if(!scan(frequency(a,audio.sampleRate,rms,true),rms))timer=setTimeout(update,80)
+  return
+ }
  let freq=frequency(a,audio.sampleRate)
- if(scan){if(!scan(freq))timer=setTimeout(update,140);return}
  if(freq){
  let value=69+12*Math.log2(freq/440),n=Math.round(value)
  recent.push(value);if(recent.length>5)recent.shift()
@@ -443,7 +448,11 @@ async function listen(guided=false){
  timer=setTimeout(update,140)
  }
  update()
- }catch{if(token===session){stopMic();el.textContent='Microfone indisponível. Verifique a permissão e a conexão HTTPS.'}}
+ }catch(err){
+  if(token!==session)return
+  stopMic()
+  el.textContent=err.name==='NotAllowedError'?'Permissão negada. Libere o microfone nas permissões do site.':err.name==='NotReadableError'?'Microfone ocupado. Feche outros apps de áudio e tente de novo.':'Microfone indisponível. Verifique a permissão e a conexão HTTPS.'
+ }
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&ctx){stopMic();if($('#readout'))$('#readout').textContent='Captura interrompida.'}})
 window.addEventListener('pagehide',stopMic)

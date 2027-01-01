@@ -32,63 +32,133 @@ window.Rotina=(()=>{
   if(hi-lo<7||choices[0][0]>5)return []
   return choices.filter(c=>c[0]<=choices[0][0]+2).map(c=>c[1])
  }
- function summary(samples){
-  const [phrase,bottom,top]=samples.map(s=>s.slice().sort((a,b)=>a-b))
-  const q=(s,f)=>s[Math.floor((s.length-1)*f)]
-  if(phrase.length<25||bottom.length<7||top.length<7||q(phrase,.95)-q(phrase,.05)<2)return null
-  const low=q(bottom,.5),high=q(top,.5)
-  if(high-low<4||high-low>36||q(top,.8)-q(top,.2)>2||q(bottom,.8)-q(bottom,.2)>2)return null
-  const center=q(phrase,.5),from=q(phrase,.2),to=q(phrase,.8)
-  if(center<low||center>high)return null
-  const counts={}
-  for(const n of phrase)counts[n]=(counts[n]||0)+1
+ // A etapa só avança com uma emissão estável. O tempo de espera não conta.
+ const labels=['Á natural','Á grave','Á agudo','Frase opcional']
+ const cues=['Cante “á” em uma nota do meio da sua voz, bem fácil.','Cante “á” numa nota mais grave que a natural, sem apertar.','Cante “á” numa nota mais aguda que a natural, sem forçar.','Cante uma frase curta com notas diferentes, sem acompanhamento.']
+ const goal=1500,phraseGoal=5000
+ const sorted=a=>a.slice().sort((x,y)=>x-y)
+ const q=(s,f)=>s[Math.floor((s.length-1)*f)]
+ const median=a=>q(sorted(a),.5)
+ const voiced=n=>valid(Math.round(n),35,96)
+ let take=null
+ function summary(tones,phrase=[]){
+  const [natural,low,high]=tones
+  if(![natural,low,high].every(n=>valid(n,35,96))||low>=natural||natural>=high||high-low<4||high-low>36)return null
+  const base={natural,low,high,when:localDate()}
+  if(!phrase.length)return {...base,mode:'tones',center:natural}
+  const s=sorted(phrase),center=q(s,.5),counts={}
+  if(s.length<20||q(s,.95)-q(s,.05)<2||center<low||center>high)return null
+  for(const n of s)counts[n]=(counts[n]||0)+1
   const peak=Number(Object.keys(counts).sort((a,b)=>counts[b]-counts[a]||Math.abs(a-center)-Math.abs(b-center))[0])
-  return {low,high,center,from,to,peak,first:Math.min(low,q(phrase,.05)),last:Math.max(high,q(phrase,.95)),when:localDate()}
+  return {...base,mode:'phrase',center,from:q(s,.2),to:q(s,.8),peak,
+   first:Math.min(low,q(s,.05)),last:Math.max(high,q(s,.95))}
  }
  function measure(){
   if(blockedToday())return popup('Pausa vocal',warning)
-  popup('Mapear minha região','<p>Cante sem acompanhamento, em volume leve. Use uma frase com notas diferentes. Respire quando precisar.</p><ol><li>15 s · Cante a frase duas vezes.</li><li>5 s · Escolha um grave fácil.</li><li>5 s · Escolha um agudo fácil.</li></ol>'+
-   small('Nas duas últimas etapas, mantenha uma nota por 2 ou 3 segundos. Evite procurar seus limites. Pare se sentir esforço. Só as medidas confirmadas ficam neste aparelho.')+
-   '<div class="vp"><b id="vp-step" aria-live="polite">Prepare-se</b><progress id="vp-time" max="25" value="0" aria-label="Tempo de mapeamento"></progress><p id="readout">Você pode repetir antes de salvar.</p></div>'+
-   mainBtn('record','Começar com microfone')+btn('profile','Preencher sem microfone'))
+  take={tones:[],step:0}
+  promptStep()
+ }
+ function recap(){
+  return '<div class="vp-pair">'+take.tones.map((n,i)=>btn('again'+i,labels[i]+' · '+noteAt(n)+' ✓')).join('')+'</div>'
+ }
+ function promptStep(reason=''){
+  const i=take.step,phrase=i===3
+  popup('Mapear minha região','<div class="vp">'+
+   '<small>'+(phrase?'Etapa opcional':'Nota '+(i+1)+' de 3')+'</small><h3>'+labels[i]+'</h3>'+
+   (reason?'<b role="status">'+esc(reason)+'</b>':'')+
+   '<p>'+cues[i]+'</p>'+
+   small(phrase?'A frase serve para estimar onde você canta mais. Você pode pular esta etapa.':'Sustente por cerca de 2 segundos. A barra avança com 1,5 s de som estável. Respire entre as etapas.')+
+   mainBtn('record',reason?'Tentar de novo':phrase?'Cantar a frase':i===0?'Começar com microfone':'Medir '+labels[i].toLowerCase())+
+   (phrase?btn('finish','Usar só as três notas'):'')+
+   (take.tones.length?small('Toque numa nota para refazê-la. As demais ficam guardadas.')+recap():'')+
+   small('Sem piano e sem necessidade de fones. Cante em ambiente tranquilo, longe de música ou TV. Não busque seus limites. Pare se sentir esforço. O áudio fica no aparelho.')+
+   btn('profile','Preencher sem microfone')+'</div>')
+ }
+ function start(){
+  const i=take.step
+  popup(labels[i],'<div class="vp"><p>'+cues[i]+'</p><h2 id="vp-pitch">…</h2>'+
+   '<progress id="vp-time" max="'+(i===3?phraseGoal:goal)+'" value="0" aria-label="Tempo de voz detectada"></progress>'+
+   '<b id="readout" aria-live="polite">Iniciando…</b>'+
+   '<label>Sinal do microfone<progress id="vp-level" max="1" value="0"></progress></label>'+
+   btn('pause','Parar e repetir')+(i===3?btn('finish','Usar só as três notas'):'')+'</div>')
+  return listen(true)
+ }
+ function complete(n){
+  const {step:i,tones}=take
+  if(i===0&&tones[1]!=null&&n<=tones[1])return promptStep('A nota natural ficou na região grave já medida. Escolha uma nota do meio.')
+  if(i===0&&tones[2]!=null&&n>=tones[2])return promptStep('A nota natural ficou na região aguda já medida. Escolha uma nota do meio.')
+  if(i===1&&n>=tones[0])return promptStep('Ouvi '+noteAt(n)+'. O grave precisa ficar abaixo de '+noteAt(tones[0])+'.')
+  if(i===2&&n<=tones[0])return promptStep('Ouvi '+noteAt(n)+'. O agudo precisa ficar acima de '+noteAt(tones[0])+'.')
+  const copy=tones.slice();copy[i]=n
+  if(copy.length===3&&!summary(copy))return promptStep('Ouvi '+noteAt(n)+'. Confira as notas. O plano usa de 4 a 36 semitons. Não force para atingir esse intervalo.')
+  take.tones=copy
+  take.step=copy.length
+  if(copy.length<3)return promptStep()
+  reviewTake()
+ }
+ function reviewTake(){
+  popup('Três notas captadas','<div class="vp"><p>Confira se as três notas foram confortáveis. Toque em uma delas se quiser repetir.</p>'+recap()+
+   mainBtn('finish','Usar as três notas')+btn('phrase','Adicionar frase cantada')+
+   small('A frase é opcional. Só com ela dá para estimar a região mais usada nessa amostra.')+'</div>')
  }
  function capture(){
-  const samples=[[],[],[]],start=performance.now()
-  let previous=NaN,stage=-1
-  return freq=>{
-   const t=(performance.now()-start)/1000
-   $('#vp-time').value=t
-   if(t>=25){
-    stopMic()
-    const result=summary(samples)
-    if(result)profile(result)
-    else popup('Vamos repetir?', '<p>Não consegui confirmar três etapas consistentes. Use uma frase com variação de notas e depois duas notas confortáveis, uma grave e outra aguda. Evite ruído e instrumentos.</p>'+mainBtn('measure','Tentar novamente')+btn('profile','Preencher sem microfone'))
+  const i=take.step,phrase=i===3,start=performance.now()
+  const time=$('#vp-time'),pitch=$('#vp-pitch'),signal=$('#vp-level'),out=$('#readout')
+  let values=[],held=0,last=null,previous=null,hadSignal=false,hadNote=false
+  return (freq,rms=0)=>{
+   const now=performance.now(),value=69+12*Math.log2(freq/440),ok=voiced(value)
+   const delta=last===null?Infinity:now-last
+   signal.value=clamp(Math.sqrt(rms*8),0,1)
+   hadSignal||=rms>=.004;hadNote||=ok
+   if(now-start>=20000){
+    promptStep(!hadSignal?'Sinal muito baixo. Confira a entrada do microfone e aproxime um pouco o celular.':!hadNote?'Há som, mas a nota não ficou clara. Tente sem ruído de fundo.':phrase?'Faltou um pouco de voz na frase. Tente de novo ou use apenas as três notas.':'A nota variou ou teve pausas. Respire e repita só esta etapa.')
     return true
    }
-   const i=t<15?0:t<20?1:2
-   if(i!==stage){
-    stage=i;previous=NaN
-    $('#vp-step').textContent=['1 de 3 · Cante a frase','2 de 3 · Grave confortável','3 de 3 · Agudo confortável'][i]
+   if(!phrase&&(delta>320||(ok&&values.length&&Math.abs(value-median(values))>1.05))){
+    // Um único pico ou falha breve não deve apagar o que já foi cantado.
+    if(delta<=320&&previous!==null&&Math.abs(value-previous)>.65){previous=value;return false}
+    held=0;values=[];last=null
    }
-   const value=69+12*Math.log2(freq/440),n=Math.round(value)
-   if(valid(n,35,96)&&Math.abs(value-previous)<.65)samples[i].push(n)
-   previous=value
-   $('#readout').textContent=Math.ceil([15,20,25][i]-t)+' s · '+(valid(n,35,96)?noteAt(n):'Aguardando a voz')
+   pitch.textContent=ok?noteAt(Math.round(value))+' · '+Math.round(freq)+' Hz':'…'
+   if(!ok){
+    out.textContent=rms<.004?'Sinal baixo. Aproxime um pouco o celular.':'Há som. Cante uma nota clara.'
+    previous=null
+   }else{
+    if(last!==null&&delta<=320&&(!phrase||previous!==null))held+=Math.min(delta,155)
+    last=now;previous=value
+    values.push(phrase?Math.round(value):value)
+    out.textContent=phrase?'Continue cantando a frase.':'Mantenha o “á” até a barra encher.'
+   }
+   time.value=held
+   if(phrase&&held>=phraseGoal){
+    const result=summary(take.tones,values)
+    if(result)profile(result)
+    else promptStep('Use notas variadas dentro da faixa medida ou siga com as três notas.')
+    return true
+   }
+   if(!phrase&&held>=goal&&values.length>=10){
+    complete(Math.round(median(values)))
+    return true
+   }
    return false
   }
  }
  function stored(v){
   try{
    const m=JSON.parse(v.mapData)
-   if(!m||!['low','high','center','from','to','peak','first','last'].every(k=>valid(m[k],35,96))||!Number.isFinite(day(m.when)))return null
+   if(!m||typeof m.when!=='string'||!Number.isFinite(day(m.when)))return null
+   const fields=m.mode==='tones'?['natural']:['from','to','peak','first','last']
+   if(!['low','high','center',...fields].every(k=>valid(m[k],35,96)))return null
    return m
   }catch{return null}
  }
  function report(m){
   if(!m)return ''
+  if(m.mode==='tones')return '<div class="vp-measure"><small>Notas sustentadas · '+esc(fmt(m.when))+'</small><p>Natural · <strong>'+noteAt(m.natural)+'</strong></p>Grave · '+noteAt(m.low)+'<br>Agudo · '+noteAt(m.high)+
+   small('Estas são as três notas que você sustentou. Elas não determinam seu tipo vocal nem onde você canta mais. Confirme se foram confortáveis.')+'</div>'
   const choices=suggest(m.low,m.high,m.center)
   return '<div class="vp-measure"><small>Frase de '+esc(fmt(m.when))+'</small><p>Região mais usada<br><strong>'+range(m.from,m.to)+'</strong></p>Nota mais frequente · '+noteAt(m.peak)+
-   small('Faixa observada nas três etapas · '+range(m.first,m.last)+'. A região mais usada abrange os 60% centrais das leituras da frase.')+
+   small('Faixa observada no mapa · '+range(m.first,m.last)+'. A região mais usada abrange os 60% centrais das leituras da frase.')+
    (choices.length?'<b>Referência possível · '+choices.join(' ou ')+'</b>':'Tipo indefinido nesta amostra.')+
    small('Estimativa pela altura das notas desta amostra. A frase e o tom escolhido influenciam o resultado. Confirme o tipo com seu professor.')+'</div>'
  }
@@ -166,7 +236,7 @@ window.Rotina=(()=>{
     why='Na última sessão, '+review.good+' de '+review.heard+' tentativas de '+noteAt(anchor)+' ficaram no alvo. Ouça e repita na região dessa nota.'
    }else if(prev?.heard>=8&&prev.good/prev.heard<.7){
     f=1;why='Na última sessão, menos de 70% das notas medidas ficaram perto do alvo. Ouça e repita com calma.'
-   }else if(m&&(m.to>=hi-1||m.from<=lo+1)&&n%2===0){
+   }else if(m&&m.mode!=='tones'&&(m.to>=hi-1||m.from<=lo+1)&&n%2===0){
     f=3;why='Sua frase se concentra perto de uma borda da faixa confirmada. Pratique as mudanças de vogal sem buscar notas mais extremas.'
    }else{
     f=[1,2,3,4,1][w]
@@ -208,9 +278,11 @@ window.Rotina=(()=>{
  function advice(v){
   const b=limits(v),m=stored(v)
   if(!b)return small('Mapeie sua região ou informe duas notas confortáveis para montar seu treino.')
-  const a=m?Math.max(m.from,b.lo):b.lo,z=m?Math.min(m.to,b.hi):b.hi
+  const phrase=m&&m.mode!=='tones'
+  const a=phrase?Math.max(m.from,b.lo):b.lo,z=phrase?Math.min(m.to,b.hi):b.hi
   return '<p>Faixa confortável · <b>'+range(b.lo,b.hi)+'</b></p>'+
-   (m&&a<=z?'<p>Comece testando frases em <b>'+range(a,z)+'</b>, onde sua amostra se concentra dentro da faixa confortável.</p>':'')+
+   (m?.mode==='tones'&&m.natural>=b.lo&&m.natural<=b.hi?'<p>Nota natural do teste · <b>'+noteAt(m.natural)+'</b></p>':'')+
+   (phrase&&a<=z?'<p>Comece testando frases em <b>'+range(a,z)+'</b>, onde sua amostra se concentra dentro da faixa confortável.</p>':'')+
    small('Para escolher o tom de cada música, confira também o grave e o pico do refrão em Análise Musical. Uma única frase não define sua voz.')
  }
  function dashboard(){
@@ -254,7 +326,11 @@ window.Rotina=(()=>{
  }
  function action(cmd){
   if(cmd==='measure')return measure()
-  if(cmd==='record')return listen(true)
+  if(cmd==='record')return start()
+  if(cmd==='pause')return promptStep()
+  if(cmd==='finish')return profile(summary(take.tones))
+  if(cmd==='phrase'){take.step=3;return promptStep()}
+  if(/^again[012]$/.test(cmd)){take.step=Number(cmd.at(-1));return promptStep()}
   if(cmd==='profile')return profile()
   if(cmd==='plan')return planForm()
   if(cmd==='open')return go(4)
