@@ -45,10 +45,11 @@ function compatibility(a,v){
  return {shift,outside,tessOutside,score:outside*10+tessOutside*3+Math.abs(shift)*.15};});
  candidates.sort((a,b)=>a.score-b.score||Math.abs(a.shift)-Math.abs(b.shift)); return candidates[0];
 }
-// Exercícios independentes do repertório. Cada padrão ocupa seis pulsos.
+// Exercícios independentes do repertório. A duração acompanha os pulsos de cada padrão.
 const phases=['Aquecimento','Respiração e apoio','Coordenação e afinação','Preparação dos trechos difíceis','Aplicação na música'];
 function vocal(id,phase,name,bpm,offsets,beats,syllables,why,how,level='Básico',minor=false){
  const units=syllables.split(' ');
+ if(offsets.length!==beats.length||beats.some(b=>b<=0))throw Error('Confira o ritmo de '+name);
  return {id,phase:phases[phase],name,bpm,offsets,beats,syllables:offsets.map((_,i)=>units[i%units.length]),why,how,level,minor};
 }
 const exercises=[
@@ -57,6 +58,7 @@ const exercises=[
  vocal('pitch',2,'Quinta que repousa',60,[0,7,5,4,2,0],[1,1,0.5,0.5,1,2],'NU','A descida por graus próximos exige precisão depois do salto.','Cante NU em cada tecla iluminada. Ligue as duas notas curtas e descanse na última.'),
  vocal('range',3,'Cúpula repetida',66,[0,4,7,4,7,4,0],[1,0.5,1,0.5,1,0.5,1.5],'MI','O retorno ao agudo ajuda a praticar duas chegadas sem empurrar a voz.','Repita MI com a mesma leveza nos dois pontos altos. Se apertar, baixe a base em Ajustes.','Avançado'),
  vocal('transfer',4,'Cinco cores',66,[0,2,4,2,0],[1,1,1,1,2],'MA ME MI MO MU','A mudança das vogais prepara a passagem do vocalize às palavras.','Use um M breve. Deixe a vogal ocupar o tempo da nota. Ao terminar, cante uma frase da música com as mesmas vogais e depois com a letra.'),
+ vocal('vu',1,'Escada em VU',66,[0,2,4,7,4,2,0],[1,1,1,1,1,1,2],'VU','Suba até a quinta e volte no mesmo pulso.','Ouça o acorde e faça um VU por tecla. Encoste de leve os dentes superiores no lábio inferior para o V e solte no U. Sustente o último U por dois tempos.'),
  vocal('flow',1,'Fôlego em arco',72,[0,2,4,2,0],[0.5,0.5,1,1,3],'ZU','Ajuda a manter o fluxo de ar nas frases mais ligadas.','Inicie cada Z sem aperto e mantenha o U da última nota até o fim.'),
  vocal('rhythm',2,'Pulso e resposta',76,[0,0,2,4,2,0,0],[1,0.5,0.5,1,1,0.5,1.5],'DU','Alternar durações treina a entrada das consoantes no pulso.','Cante DU. Use as teclas para acertar as entradas curtas. Ative a batida se precisar.'),
  vocal('transition',3,'Duas cores',60,[0,0,2,2,4,2,0],[0.5,0.5,0.5,0.5,1,1,2],'U Ô','Alternar as vogais prepara a mudança de região sem um aumento brusco de volume.','Faça U e Ô mantendo a boca solta e ligue a passagem entre as duas vogais.','Intermediário'),
@@ -94,13 +96,13 @@ function startFor(it,a){
  const center=midi(a?.center),fit=compatibility(a,profile);
  let root=center!==null?center+(fit?.shift||0)-Math.round(span/2):hasRange()?Math.round((lo+hi-span)/2):59;
  if(!hasRange())root=clamp(root,59,60);
- return clamp(root,lo,Math.max(lo,hi-span));
+ return clamp(it.id==='vu'?60:root,lo,Math.max(lo,hi-span));
 }
 function targetNotes(it,root=startFor(it,current()?.analysis)){
  return it.offsets.map(n=>root+n);
 }
 let host,profile={},data,saveState,selected=null,prefill=null,view='overview',status='',busy=false;
-let player=null,expanded=false,settings={tempo:0,reps:0,voice:false,beat:false,microphone:false,amount:75,shift:0},refMode=false;
+let player=null,expanded=false,settings={tempo:0,reps:0,voice:true,beat:false,microphone:false,amount:75,shift:0},refMode=false;
 let context=null,mic=null,raf=0,generation=0;
 const SERVER='https://analise-musical.liveconexao.workers.dev/';
 let attempt=null,started=0,clock=0,preview=null;
@@ -108,7 +110,7 @@ const demoId='9hE5-98ZeCg';
 function shortcut(hash){
  if(player)stop();
  const [path,query]=hash.split('?');
- if(!['#analise','#treino','#resumo','#preparacao','#piano'].includes(path))return false;
+ if(!['#analise','#treino','#resumo','#preparacao','#piano','#vu'].includes(path))return false;
  if(busy)return true;
  const args=new URLSearchParams(query),id=args.get('v');
  refMode=false;expanded=false;
@@ -117,7 +119,7 @@ function shortcut(hash){
   prefill={link:urlFor(id),formOnly:true};
   if(id===refId&&path!=='#analise'){
    reference(path==='#resumo'?'overview':'train');
-   if(path==='#piano')player={id:'warm',all:false,at:0};
+   if(path==='#vu'||path==='#piano')player={id:path==='#vu'?'vu':'warm',all:false,at:0};
   }else if(path==='#treino'){
    preview={id,title:bounded(args.get('titulo'),100)||'Prática vocal',minutes:5,practice:[],done:[],analysis:null};
    selected=id;view='train';
@@ -245,22 +247,24 @@ function bounds(it){
 }
 function rootFor(it,a,rep){
  const [lo,hi]=bounds(it);
+ if(lo>hi)return lo;
  const root=clamp(startFor(it,a)+settings.shift,lo,hi);
  const rise=[0,1,2,3,2,1][rep%6];
  return clamp(root+rise,lo,hi);
 }
 // Os instantes de som e de destaque visual compartilham o relógio de áudio.
+const cycleBeats=it=>3+it.beats.reduce((sum,b)=>sum+b,0);
 function score(it,a,count=reps(current()||{minutes:5})){
- const spb=60/bpm(it),events=[];
+ const spb=60/bpm(it),cycle=cycleBeats(it),events=[];
  for(let r=0;r<count;r++){
-  const root=rootFor(it,a,r),start=9*r;
+  const root=rootFor(it,a,r),start=cycle*r;
   const add=(pos,len,index,pitches)=>events.push({r,index,root,pitches,at:(start+pos)*spb,duration:len*spb});
   add(0,1.65,-1,[0,it.minor?3:4,7].filter(n=>n<=Math.max(...it.offsets)).map(n=>root+n));
   let pos=2;
   it.offsets.forEach((n,index)=>{add(pos,it.beats[index],index,[root+n]);pos+=it.beats[index]});
-  add(8,1,-2,[]);
+  add(pos,1,-2,[]);
  }
- return {events,duration:9*count*spb,spb};
+ return {events,cycle,duration:cycle*count*spb,spb};
 }
 const hz=n=>440*2**((n-69)/12);
 function partial(ctx,bus,f,t,len,amp,attack=.01,tail=.1,hold=.38){
@@ -279,15 +283,51 @@ function piano(ctx,bus,n,t,len,volume=1){
   partial(ctx,bus,f*(i+1)*(1+.00013*i*i),t,len*.97,amp*volume,.006,.13,i?.06:.35);
  });
 }
-function vowel(ctx,bus,n,t,len,syllable){
- const f=hz(n),v=syllable.slice(-1);
- const formants=({A:[730,1120],E:[520,1820],I:[290,2200],O:[480,920],'Ô':[420,870],U:[330,790]})[v]||[260,1150];
- const onset=syllable.length===1?0:Math.min(.085,len*.22);
- if(onset)partial(ctx,bus,f,t,onset,.085,.016,.04,.65);
- for(let i=1;i<=12&&i*f<4800;i++){
-  const color=formants.reduce((a,b)=>a+Math.exp(-(((i*f-b)/185)**2)),0);
-  partial(ctx,bus,i*f,t+onset,len*.92-onset,(.035+.09*color)/Math.sqrt(i),.04,.07,.72)
+// Guia local. As duas ondas usam a mesma fase e a mesma fundamental do piano.
+// A sílaba começa na consoante e abre a vogal sem uma segunda entrada.
+const formants={
+ A:[780,1190,2540],E:[470,2050,2670],I:[290,2250,3050],
+ O:[535,950,2450],'Ô':[455,850,2460],U:[335,730,2280],
+ M:[250,1100,2120],N:[285,1640,2520],L:[390,1330,2640],
+ V:[265,1000,2350],Z:[305,1700,2500],D:[295,1700,2650],P:[260,900,2200]
+};
+function wave(f,phone){
+ const [a,b,c]=formants[phone],out=new Float32Array(512);
+ const consonant='MNLVZDP'.includes(phone);
+ let energy=0;
+ for(let k=1;k<=Math.min(38,Math.floor(6500/f));k++){
+  const h=f*k,peak=(center,w)=>1/(1+((h-center)/w)**2);
+  const weight=(k===1?.42:0)+peak(a,110)+(consonant?.085:.56)*peak(b,128)+(consonant?.04:.23)*peak(c,168)+.025/k;
+  energy+=weight*weight;
+  for(let j=0;j<out.length;j++)out[j]+=weight*Math.sin(2*Math.PI*j*k/out.length);
  }
+ for(let j=0;j<out.length;j++)out[j]*=.20/Math.sqrt(energy||1);
+ return out;
+}
+function vowel(ctx,bus,n,t,len,syllable,level=1){
+ const rate=24000,f=hz(n),v=syllable.slice(-1),onset=syllable.length>1?syllable[0]:'';
+ const lead=Math.min(({M:.128,N:.115,V:.145,Z:.115,D:.052,P:.048,L:.085})[onset]||0,len*.31);
+ const buffer=ctx.createBuffer(1,Math.ceil(rate*len),rate),out=buffer.getChannelData(0);
+ const body=wave(f,v),first=onset?wave(f,onset):body;
+ const friction=({V:.047,Z:.068,P:.1,D:.067})[onset]||0;
+ const pressure=({V:.45,Z:.44,P:0,D:.18,L:.68,M:.61,N:.62})[onset]??1;
+ const at=(table,i)=>{const j=Math.floor(i);return table[j]+(i-j)*(table[(j+1)%512]-table[j])};
+ let prev=0,noise=0;
+ for(let j=0;j<out.length;j++){
+  const sec=j/rate,phase=(sec*f%1)*512;
+  const u=lead?clamp((sec/lead-.55)/.65,0,1):1,cross=u*u*(3-2*u);
+  const env=Math.min(1,sec/.012,Math.max(0,(len-sec)/Math.min(.062,len*.2)));
+  const white=Math.random()*2-1;
+  noise=(noise*.63+white-prev);prev=white;
+  const attack=at(first,phase)*pressure+friction*noise*('PD'.includes(onset)?Math.exp(-sec*72):1);
+  out[j]=level*env*(attack*(1-cross)+at(body,phase)*cross);
+ }
+ const src=ctx.createBufferSource();src.buffer=buffer;src.connect(bus);src.start(t);
+}
+function soundEvent(ctx,bus,it,ev,t,guide){
+ const gain=it.id==='dynamics'&&ev.index>=0?[.63,.74,.86,1,.86,.74,.63][ev.index]:1;
+ ev.pitches.forEach(n=>piano(ctx,bus,n,t,ev.duration,ev.index===-1?.57:gain*(guide?.36:1)));
+ if(guide&&ev.index>=0)vowel(ctx,bus,ev.pitches[0],t,ev.duration,it.syllables[ev.index],gain);
 }
 function mix(ctx){
  const comp=ctx.createDynamicsCompressor(),master=ctx.createGain();
@@ -315,7 +355,12 @@ function illuminate(ev,it){
  host.querySelectorAll('.piano [data-pitch]').forEach(k=>{
   k.classList.toggle('playing',ev.pitches.includes(+k.dataset.pitch));k.classList.toggle('tonic',+k.dataset.pitch===ev.root)
  });
- host.querySelectorAll('[data-unit]').forEach(u=>u.classList.toggle('lit',+u.dataset.unit===ev.index));
+ host.querySelectorAll('[data-unit]').forEach(u=>{
+  const i=+u.dataset.unit;
+  u.classList.toggle('lit',i===ev.index);
+  if(ev.index===-1||ev.r!==player.labelRound)u.querySelector('small').textContent=pt(ev.root+it.offsets[i]);
+ });
+ player.labelRound=ev.r;
  host.querySelector('[data-round]').textContent='Repetição '+(ev.r+1)+' de '+reps(current())+' · '+bpm(it)+' BPM';
  host.querySelector('[data-caption]').textContent=ev.index===-1?'Acorde · '+pt(ev.root):ev.index===-2?'Respire':it.syllables[ev.index]+' · '+pt(ev.pitches[0]);
 }
@@ -354,7 +399,7 @@ async function play(continuing=false){
  }
  const p=player,it=library[p.id],a=current().analysis;
  const [lo,hi]=bounds(it);
- if(lo>hi){showPlayer('A faixa confortável é estreita para este salto. Revise suas notas em Minha Voz.');return}
+ if(lo>hi){if(continuing)halt();showPlayer('A faixa confortável é estreita para este salto. Revise suas notas em Minha Voz.');return}
  const seq=score(it,a);
  if(!continuing)halt();
  const token=generation;
@@ -391,15 +436,14 @@ async function play(continuing=false){
    while(scheduled<seq.events.length&&seq.events[scheduled].at<=head){
    const ev=seq.events[scheduled++],t=origin+ev.at;
    if(t<ctx.currentTime-.04)continue;
-   ev.pitches.forEach(n=>piano(ctx,bus,n,t,ev.duration,ev.index===-1?.57:1));
-   if(settings.voice&&ev.index>=0)vowel(ctx,bus,ev.pitches[0],t,ev.duration,it.syllables[ev.index]);
+   soundEvent(ctx,bus,it,ev,t,settings.voice);
   }
-  while(pulse*seq.spb<=head&&pulse<reps(current())*9){
+  while(pulse*seq.spb<=head&&pulse<reps(current())*seq.cycle){
    const i=pulse++,t=origin+i*seq.spb;
    if(t<ctx.currentTime-.04)continue;
-   if(i%9===1)partial(ctx,bus,940,t,.035,.045,.002,.028,.09);
-   if(settings.beat&&i%9<8){
-    partial(ctx,bus,i%2?1150:108,t,.07,i%2?.034:.105,.003,.055,.08);
+   if(i%seq.cycle===1)partial(ctx,bus,940,t,.035,.045,.002,.028,.09);
+   if(settings.beat&&i%seq.cycle<seq.cycle-1){
+    partial(ctx,bus,(i%seq.cycle)%2?1150:108,t,.07,(i%seq.cycle)%2?.034:.105,.003,.055,.08);
     partial(ctx,bus,2650,t+seq.spb/2,.034,.014,.002,.02,.12);
    }
   }
@@ -417,7 +461,7 @@ async function play(continuing=false){
    while(pos+1<seq.events.length&&seq.events[pos+1].at<=elapsed)pos++;
    const ev=seq.events[pos];if(elapsed<ev.at)return;
    if(ev!==previous){conclude();previous=ev;illuminate(ev,it)}
-   if(!analyser||ev.index<0||elapsed-ev.at<.092||elapsed-last<.085)return;
+   if(!analyser||ev.index<0||elapsed-ev.at<Math.min(.185,ev.duration*.46)||elapsed-last<.085)return;
    last=elapsed;analyser.getFloatTimeDomainData(buf);
    const f=frequency(buf,ctx.sampleRate);
    const feedback=host.querySelector('[data-feedback]');
@@ -476,6 +520,7 @@ function draw(){
    '<button data-am="start" class="v-primary full">'+svg('play')+(total===5?'Repetir preparação':total?'Continuar preparação':'Começar preparação')+'</button>'+
    '<div class="duration">'+[5,10,15].map(n=>'<button data-am="minutes:'+n+'" aria-pressed="'+(x.minutes===n)+'">~'+n+' min</button>').join('')+'</div>'+
    list.slice(0,expanded?list.length:5).map((it,i)=>exerciseCard(it,i,x)).join('')+
+   (expanded?'':controls('exercise:vu','▷ Treinar a escala em VU','full'))+
    controls('expand',expanded?'Mostrar só os prioritários ↑':'Ver todos os exercícios recomendados ↓','soft full')+
    '<div class="v-info"><h2>Agora cante a música</h2><p>Escolha uma frase. Cante com MU, repita só as vogais e depois use as palavras no mesmo pulso.</p><a class="full" href="'+urlFor(x.id)+(a?.sections?.[0]?'&amp;t='+a.sections[0].start+'s':'')+'" target="_blank" rel="noopener noreferrer">Abrir trecho no YouTube ↗</a></div>'+
    '<small>Use uma região confortável. Se houver dor ou esforço persistente, pare.</small>'+controls('reset','Reiniciar progresso','soft full');
@@ -525,14 +570,14 @@ function studio(x,it){
  const a=x.analysis,base=rootFor(it,a,0),peak=rootFor(it,a,3)+Math.max(...it.offsets);
  const toggle=(id,label)=>'<label class="switch">'+label+'<input type="checkbox" data-setting="'+id+'" '+(settings[id]?'checked':'')+'></label>';
  const select=(id,title,options,current)=>'<label>'+title+'<select data-setting="'+id+'">'+options.map(([k,label])=>'<option value="'+k+'" '+(current===k?'selected':'')+'>'+label+'</option>').join('')+'</select></label>';
- return '<section class="am detail studio"><div class="v-player"><div class="v-intro"><div class="v-row"><h2>'+it.name+'</h2>'+controls('exit','Sair','exit')+'</div><small>'+it.phase+' · '+it.level+' · '+bpm(it)+' BPM · '+time(Math.round(540/bpm(it)))+' por repetição</small><p>'+it.why+'</p></div><div class="play-body"><p class="guide">'+it.how+'</p><div class="units">'+it.syllables.map((s,i)=>'<span data-unit="'+i+'">'+s+'</span>').join('')+'</div>'+
+ return '<section class="am detail studio"><div class="v-player"><div class="v-intro"><div class="v-row"><h2>'+it.name+'</h2>'+controls('exit','Sair','exit')+'</div><small>'+it.phase+' · '+it.level+' · '+bpm(it)+' BPM · '+time(Math.round(60*cycleBeats(it)/bpm(it)))+' por repetição</small><p>'+it.why+'</p></div><div class="play-body"><p class="guide">'+it.how+'</p><div class="units">'+it.syllables.map((s,i)=>'<span data-unit="'+i+'">'+s+'<small style="display:block;color:inherit;font-size:.7em">'+pt(base+it.offsets[i])+'</small></span>').join('')+'</div>'+
  keyboard(base,peak,base)+'<div class="v-caption" data-caption>Base · '+pt(base)+'</div><small data-audition>Toque nas teclas para ouvir. Cante junto com o piano.</small>'+
  '<div class="switches">'+toggle('voice','Voz guia sintética')+toggle('beat','Batida')+toggle('microphone','Medir afinação')+'</div>'+
  '<details class="tuning"><summary>'+svg('settings')+' Ajustes</summary><div class="v-set">'+controls('lower','− 1 semitom')+'<b>'+pt(base)+'</b>'+controls('higher','+ 1 semitom')+'</div>'+
  select('tempo','Andamento',[[0,'Original · '+it.bpm+' BPM'],...[48,54,60,66,72,78,84,90,96,108].map(n=>[n,n+' BPM'])],settings.tempo)+
- select('reps','Repetições',[[0,'Conforme o plano'],...[1,2,3,4,6,8,12,18].map(n=>[n,n+' vezes'])],settings.reps)+
+ select('reps','Repetições',[[0,'Conforme o plano'],...[1,2,3,4,6,8,12,18].map(n=>[n,n===1?'1 vez':n+' vezes'])],settings.reps)+
  '<label>Volume do piano e da guia<input type="range" data-setting="amount" min="10" max="100" step="5" value="'+settings.amount+'"></label>'+
- '<small>'+(hasRange()?'Faixa confortável · '+pt(midi(profile.low))+' a '+pt(midi(profile.high)):'Base ajustável. Use apenas alturas confortáveis.')+' A voz guia sintetiza vogais. Use fones para medir a afinação.</small></details>'+
+ '<small>'+(hasRange()?'Faixa confortável · '+pt(midi(profile.low))+' a '+pt(midi(profile.high)):'Base ajustável. Use apenas alturas confortáveis.')+' A guia simula as sílabas. Pause para ajustar a altura, o ritmo ou a voz. Use fones para medir a afinação.</small></details>'+
  '<div class="transport">'+iconBtn('restart','Recomeçar','again')+iconBtn('play','Play','play','v-primary')+iconBtn('advance','Próximo exercício','next')+'</div>'+
  '<small data-round>Repetição 1 de '+reps(x)+' · '+bpm(it)+' BPM</small><progress data-progress max="1" value="0"></progress><div data-feedback role="status">Acorde de entrada e depois uma sílaba por nota.</div>'+
  controls('complete','Concluir e avançar','soft full')+'</div></div></section>';
