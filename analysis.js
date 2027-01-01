@@ -965,6 +965,6 @@ window.addEventListener('pagehide',()=>{stop();attempt?.stop()});
 window.addEventListener('pageshow',ev=>{
  if(ev.persisted&&host?.querySelector('.am')&&!busy){status='Se a consulta não foi concluída, toque em Tentar análise.';draw()}
 });
-return {shortcut,returning,finishLogin,render,pick,stop,validate:cleanStore,_test:{videoId,midi,normalize,compatibility,plan,note,targetNotes,score,startFor,exercises,refData}};
+return {videoId,shortcut,returning,finishLogin,render,pick,stop,validate:cleanStore,_test:{videoId,midi,normalize,compatibility,plan,note,targetNotes,score,startFor,exercises,refData}};
 })();
 
