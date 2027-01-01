@@ -426,3 +426,17 @@ dialog[data-panel=import] summary{padding:10px 0;color:var(--accent)}
 .vp details p{padding:.5rem 0}
 .vp-measure{border-radius:1rem;background:var(--lift);padding:1rem;margin:.6rem 0;line-height:1.45}
 .vp-measure strong{font-size:1.3rem}
+
+/* V17: cinco destinos e a mesma barra nos treinos livres. */
+body:has(.am.training)>nav{display:flex}
+main:has(.am.training),body>main:not(:has(.am.detail)){padding-bottom:calc(112px + env(safe-area-inset-bottom))}
+nav button,.shortcuts button{min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:center;line-height:1.22}
+nav button{min-height:68px;justify-content:flex-start;gap:3px}
+#stars{margin:14px 0}
+#stars .actions>*{flex:1;min-width:0}
+#stars .track button:first-child{display:block;text-align:left}
+.training details details{padding-inline:4px}
+.training .v-ex,.diary{overflow-wrap:anywhere}
+.diary button{margin:5px 4px 5px 0}
+.diary meter{display:block;accent-color:var(--accent);width:100%}
+@media(max-width:400px){nav{gap:0}.shortcuts button{font-size:.75rem}}

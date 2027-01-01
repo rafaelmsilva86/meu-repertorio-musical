@@ -24,6 +24,28 @@ async function valid(req,env){
  const signature=Uint8Array.from(parts[2].match(/../g),pair=>parseInt(pair,16));
  return crypto.subtle.verify('HMAC',await signingKey(env),signature,message(parts[1]));
 }
+const hex=b=>Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');
+const bytes=s=>Uint8Array.from(s.match(/../g),x=>parseInt(x,16));
+async function issue(env){
+ const expires=Date.now()+lifetime;
+ const sig=await crypto.subtle.sign('HMAC',await signingKey(env),message(expires));
+ return respond(200,{session:expires+'.'+hex(sig)},ORIGIN);
+}
+async function device({action,pub,at,cert,proof},env){
+ const denied=()=>respond(401,{error:'Confirme novamente este aparelho pelo GitHub.'},ORIGIN);
+ try{
+  if(typeof pub!=='string'||!/^04[a-f0-9]{128}$/.test(pub))return denied();
+  const key=await crypto.subtle.importKey('raw',bytes(pub),{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+  const content=encoder.encode('repertorio:device:v1:'+OWNER+':'+pub);
+  const secret=await signingKey(env);
+  if(action==='remember')return respond(200,{cert:hex(await crypto.subtle.sign('HMAC',secret,content))},ORIGIN);
+  if(!Number.isSafeInteger(at)||Math.abs(Date.now()-at)>90000||typeof cert!=='string'||typeof proof!=='string'||!/^[a-f0-9]{64}$/.test(cert)||!/^[a-f0-9]{128}$/.test(proof))return denied();
+  if(!await crypto.subtle.verify('HMAC',secret,bytes(cert),content))return denied();
+  const signed=encoder.encode('repertorio:renew:'+cert+':'+at);
+  if(!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,bytes(proof),signed))return denied();
+  return issue(env);
+ }catch{return denied()}
+}
 async function login({code,verifier},env){
  const denied=()=>respond(401,{error:'Não foi possível confirmar o acesso. Entre novamente pelo GitHub.'},ORIGIN);
  if(typeof code!=='string'||typeof verifier!=='string'||!/^[-a-z0-9_]{10,200}$/i.test(code)||!/^[-a-z0-9_]{43}$/i.test(verifier))return denied();
@@ -36,10 +58,7 @@ async function login({code,verifier},env){
   const account=await fetch('https://api.github.com/user',{redirect:'error',headers:{...headers,Authorization:'Bearer '+auth.access_token}});
   if(!account.ok)return denied();
   if((await account.json()).id!==OWNER)return respond(403,{error:'A análise está disponível apenas para o proprietário do aplicativo.'},ORIGIN);
-  const expires=Date.now()+lifetime;
-  const sig=await crypto.subtle.sign('HMAC',await signingKey(env),message(expires));
-  const session=expires+'.'+Array.from(new Uint8Array(sig),n=>n.toString(16).padStart(2,'0')).join('');
-  return respond(200,{session},ORIGIN);
+  return issue(env);
  }catch{return denied()}
 }
 async function videoTitle(id){
@@ -60,7 +79,9 @@ export default {async fetch(req,env){
  if(Number(req.headers.get('Content-Length')||0)>1024)return respond(413,{error:'Requisição muito grande.'},origin);
  let body;try{const text=await req.text();if(text.length>1024)throw Error();body=JSON.parse(text)}catch{return respond(400,{error:'Requisição inválida.'},origin)}
  if(body?.action==='login')return login(body,env);
+ if(body?.action==='renew')return device(body,env);
  if(!await valid(req,env))return respond(401,{error:'Entre novamente para continuar.'},origin);
+ if(body?.action==='remember')return device(body,env);
  if(body?.check===true)return respond(200,{ready:true,model:MODEL},origin);
  if(!body||body.authorized!==true||typeof body.videoId!=='string'||!/^[A-Za-z0-9_-]{11}$/.test(body.videoId))return respond(400,{error:'Vídeo público válido e autorização são obrigatórios.'},origin);
  try{
