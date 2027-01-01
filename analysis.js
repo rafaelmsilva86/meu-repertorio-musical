@@ -581,7 +581,10 @@ function following(id){
  return i<0?null:p.slice(i+1).find(it=>!x.done.includes(it.id));
 }
 function endPlayback(heard,good){
- if(daily){const done=daily.complete;stop();done(heard,good);return}
+ if(daily){
+  const done=daily.complete,readings=Object.values(player.readings||{});
+  stop();done(readings.length,readings.filter(r=>r.hit).length,readings);return
+ }
  const p=player;markDone(p.id);
  const next=p.all&&following(p.id);
  if(next){
@@ -646,7 +649,18 @@ async function play(continuing=false){
   }
   showPlayer(echo?'Ouça primeiro. Cante só na sua vez.':'Ouça o acorde e cante junto com as teclas.');
   let previous=null,heard=0,good=0,values=[];
-  const conclude=()=>{if(values.length>=2){values.sort((a,b)=>a-b);heard++;if(Math.abs(values[Math.floor(values.length/2)])<=35)good++}values=[]};
+  const conclude=()=>{
+   if(values.length>=2){
+    values.sort((a,b)=>a-b);
+    const hit=Math.abs(values[Math.floor(values.length/2)])<=35;
+    heard++;if(hit)good++;
+    if(daily&&previous?.index>=0){
+     p.readings??={};
+     p.readings[previous.r+':'+previous.index]={pitch:previous.pitches[0],hit};
+    }
+   }
+   values=[];
+  };
   function update(){
    if(!alive())return;
    const elapsed=ctx.currentTime-origin;
@@ -842,7 +856,7 @@ function studio(x,it){
  (lab?controls('exit',daily?'Voltar ao plano':'Voltar ao treino','soft full'):controls('complete',final?'Concluir e aplicar na frase':'Concluir e avançar',final?'v-primary full':'soft full'))+'</div></div></section>';
 }
 function refreshSettings(){
- halt(true);player.at=0;player.finished=false;player.audition=null;host.innerHTML=studio(current(),library[player.id]);if(capture)meter('Microfone ativo.');
+ halt(true);player.readings={};player.at=0;player.finished=false;player.audition=null;host.innerHTML=studio(current(),library[player.id]);if(capture)meter('Microfone ativo.');
  host.querySelector('.tuning').open=true
 }
 document.addEventListener('change',ev=>{
@@ -923,7 +937,7 @@ function click(cmd){
  if(cmd==='exit'){stop();draw();window.scrollTo(0,0);return}
  if(cmd==='play'){play();return}
  if(cmd==='tune'){toggleMic();return}
- if(cmd==='restart'){halt(true);player.at=0;play();return}
+ if(cmd==='restart'){player.readings={};halt(true);player.at=0;play();return}
  if(cmd==='lower'||cmd==='higher'){
   const it=library[player.id],now=rootFor(it,current().analysis,0);
   const [lo,hi]=bounds(it);
