@@ -182,6 +182,7 @@ function application(x){
 const hasRange=()=>midi(profile.low)!==null&&midi(profile.high)!==null&&midi(profile.high)>=midi(profile.low);
 function startFor(it,a){
  const span=Math.max(...it.offsets),lo=hasRange()?midi(profile.low):40,hi=hasRange()?midi(profile.high):72;
+ if(daily)return clamp(daily.center-Math.round(span/2)-1,lo,Math.max(lo,hi-span));
  const unreliable=a&&current()?.analysis===a&&review(current());
  const center=unreliable?null:midi(a?.center),fit=unreliable?null:compatibility(a,profile);
  let root=center!==null?center+(fit?.shift||0)-Math.round(span/2):hasRange()?Math.round((lo+hi-span)/2):59;
@@ -319,6 +320,7 @@ function reportTime(){
 const textStatus=()=>busy&&attempt?'<div class="am-status" role="status"><strong>'+e(status)+'</strong><p data-am-wait>Aguardando resposta…</p><progress aria-label="Consulta em andamento"></progress><p class="note">Mantenha esta tela aberta. Limite de espera de '+(attempt.login?30:120)+' segundos.</p>'+controls('cancel','Cancelar')+'</div>':status?'<p class="am-status" role="status">'+e(status)+'</p>':'';
 function pick(x){if(busy)return;stop();refMode=false;lab='';quiz=null;preview=null;status='';prefill=x||null;selected=null;view='overview'}
 function render(node,v,s,save){
+ if(daily)stop();
  if(player?.running)halt();
  host=node;profile=v||{};data=cleanStore(s);saveState=save;
  if(prefill?.training&&!preview){
@@ -415,7 +417,28 @@ function halt(keepMic=false){
  if(context){const old=context;context=null;old.close().catch(()=>{})}
  if(player)player.running=false;
 }
-function stop(){halt();player=null}
+let daily=null;
+function stop(){
+ halt();player=null;
+ if(daily){
+  const prev=daily.previous;daily=null;
+  ({settings,profile,host,preview,selected,refMode,lab}=prev);
+ }
+}
+function drill(id){
+ if(!Object.hasOwn(library,id))return null;
+ const it=library[id];
+ return {name:it.name,span:Math.max(...it.offsets),duration:cycleBeats(it)*60/it.bpm,syllables:[...new Set(it.syllables)].join(' · ')};
+}
+function lesson(node,v,o){
+ if(busy)return false;
+ stop();
+ daily={...o,previous:{settings,profile,host,preview,selected,refMode,lab}};
+ host=node;profile=v;preview=null;selected=null;refMode=false;lab=o.echo?'echo':'daily';
+ settings={...settings,tempo:0,shift:0,reps:o.reps};
+ player={id:o.id,all:false,at:o.round*(o.echo?2:1)*drill(o.id).duration};
+ draw();window.scrollTo(0,0);play();return true;
+}
 function bpm(it){return settings.tempo||it.bpm}
 function bounds(it){
  const span=Math.max(...it.offsets);
@@ -530,6 +553,7 @@ function showPlayer(msg){
  host.querySelectorAll('.tuning input,.tuning button,.tuning select,.piano button').forEach(n=>n.disabled=!!player.running);
 }
 function illuminate(ev,it){
+ if(daily&&!ev.reply)daily.checkpoint(ev.listen?ev.r/2:ev.r);
  host.querySelectorAll('.piano [data-pitch]').forEach(k=>{
   k.classList.toggle('playing',ev.pitches.includes(+k.dataset.pitch));k.classList.toggle('tonic',+k.dataset.pitch===ev.root)
  });
@@ -557,6 +581,10 @@ function following(id){
  return i<0?null:p.slice(i+1).find(it=>!x.done.includes(it.id));
 }
 function endPlayback(heard,good){
+ if(daily){
+  const done=daily.complete,readings=Object.values(player.readings||{});
+  stop();done(readings.length,readings.filter(r=>r.hit).length,readings);return
+ }
  const p=player;markDone(p.id);
  const next=p.all&&following(p.id);
  if(next){
@@ -596,7 +624,7 @@ async function play(continuing=false){
   const ctx=context||(context=new AudioContext());
   await ctx.resume();if(!alive())return;
   const bus=mix(ctx);
-  let pos=seq.events.findLastIndex(ev=>ev.at<=p.at);
+  let pos=seq.events.findLastIndex(ev=>ev.at<=p.at+.00001);
   if(pos<0||p.at>=seq.duration)pos=0;
   const from=seq.events[pos].at;
   const origin=p.origin=ctx.currentTime+(continuing?1.5:.14)-from;
@@ -621,7 +649,18 @@ async function play(continuing=false){
   }
   showPlayer(echo?'Ouça primeiro. Cante só na sua vez.':'Ouça o acorde e cante junto com as teclas.');
   let previous=null,heard=0,good=0,values=[];
-  const conclude=()=>{if(values.length>=2){values.sort((a,b)=>a-b);heard++;if(Math.abs(values[Math.floor(values.length/2)])<=35)good++}values=[]};
+  const conclude=()=>{
+   if(values.length>=2){
+    values.sort((a,b)=>a-b);
+    const hit=Math.abs(values[Math.floor(values.length/2)])<=35;
+    heard++;if(hit)good++;
+    if(daily&&previous?.index>=0){
+     p.readings??={};
+     p.readings[previous.r+':'+previous.index]={pitch:previous.pitches[0],hit};
+    }
+   }
+   values=[];
+  };
   function update(){
    if(!alive())return;
    const elapsed=ctx.currentTime-origin;
@@ -804,20 +843,20 @@ function studio(x,it){
  const a=x.analysis,base=rootFor(it,a,0),peak=rootFor(it,a,3)+Math.max(...it.offsets);
  const toggle=(id,label)=>'<label class="switch">'+label+'<input type="checkbox" data-setting="'+id+'" '+(settings[id]?'checked':'')+'></label>';
  const select=(id,title,options,current)=>'<label>'+title+'<select data-setting="'+id+'">'+options.map(([k,label])=>'<option value="'+k+'" '+(current===k?'selected':'')+'>'+label+'</option>').join('')+'</select></label>';
- return '<section class="am detail studio"><div class="v-player"><div class="v-intro"><div class="v-row"><h2>'+it.name+'</h2>'+controls('exit','Sair','exit')+'</div><small>'+it.phase+' · '+it.level+' · '+bpm(it)+' BPM · '+time(Math.round(60*cycleBeats(it)/bpm(it)))+(echo?' por metade do par':' por repetição')+'</small><p>'+it.why+'</p></div><div class="play-body"><p class="guide">'+(echo?'Ouça primeiro. Na sua vez, cante com as teclas iluminadas, sem o som da melodia. ': '')+it.how+'</p><div class="units">'+it.syllables.map((s,i)=>'<span data-unit="'+i+'">'+s+'<small style="display:block;color:inherit;font-size:.7em">'+pt(base+it.offsets[i])+'</small></span>').join('')+'</div>'+
+ return '<section class="am detail studio">'+(daily?'<strong>'+e(daily.label)+'</strong>':'')+'<div class="v-player"><div class="v-intro"><div class="v-row"><h2>'+it.name+'</h2>'+controls('exit','Sair','exit')+'</div><small>'+it.phase+' · '+it.level+' · '+bpm(it)+' BPM · '+time(Math.round(60*cycleBeats(it)/bpm(it)))+(echo?' por metade do par':' por repetição')+'</small><p>'+it.why+'</p></div><div class="play-body"><p class="guide">'+(echo?'Ouça primeiro. Na sua vez, cante com as teclas iluminadas, sem o som da melodia. ': '')+it.how+'</p><div class="units">'+it.syllables.map((s,i)=>'<span data-unit="'+i+'">'+s+'<small style="display:block;color:inherit;font-size:.7em">'+pt(base+it.offsets[i])+'</small></span>').join('')+'</div>'+
  keyboard(base,peak,base)+'<div class="v-caption" data-caption>Base · '+pt(base)+'</div><small data-audition>Toque nas teclas para ouvir.</small>'+
  '<div class="switches">'+toggle('voice','Voz guia sintética')+toggle('beat','Batida')+'</div>'+tuner()+
  '<details class="tuning"><summary>'+svg('settings')+' Ajustes</summary><div class="v-set">'+controls('lower','− 1 semitom')+'<b>'+pt(base)+'</b>'+controls('higher','+ 1 semitom')+'</div>'+
- select('tempo','Andamento',[[0,'Original · '+it.bpm+' BPM'],...[48,54,60,66,72,78,84,90,96,108].map(n=>[n,n+' BPM'])],settings.tempo)+
- select('reps','Repetições',[[0,'Conforme o plano'],...[1,2,3,4,6,8,12,18].map(n=>[n,n===1?'1 vez':n+' vezes'])],settings.reps)+
+ (daily?'':select('tempo','Andamento',[[0,'Original · '+it.bpm+' BPM'],...[48,54,60,66,72,78,84,90,96,108].map(n=>[n,n+' BPM'])],settings.tempo)+
+ select('reps','Repetições',[[0,'Conforme o plano'],...[1,2,3,4,6,8,12,18].map(n=>[n,n===1?'1 vez':n+' vezes'])],settings.reps))+
  '<label>Volume do piano e da guia<input type="range" data-setting="amount" min="10" max="100" step="5" value="'+settings.amount+'"></label>'+
  '<small>'+(hasRange()?'Faixa confortável · '+pt(midi(profile.low))+' a '+pt(midi(profile.high)):'Base ajustável. Use apenas alturas confortáveis.')+' A guia simula as sílabas. Pause para ajustar a altura, o ritmo ou a voz. Use fones para medir a afinação.</small></details>'+
  '<div class="transport">'+iconBtn('restart','Recomeçar','again')+iconBtn('play','Play','play','v-primary')+(lab?'':iconBtn('advance',final?'Ir à frase':'Pular exercício','next'))+'</div>'+
  '<small data-round>Repetição 1 de '+reps(x)+' · '+bpm(it)+' BPM</small><progress data-progress max="1" value="0"></progress><div data-feedback role="status">Acorde de entrada e depois uma sílaba por nota.</div>'+
- (lab?controls('exit','Voltar ao treino','soft full'):controls('complete',final?'Concluir e aplicar na frase':'Concluir e avançar',final?'v-primary full':'soft full'))+'</div></div></section>';
+ (lab?controls('exit',daily?'Voltar ao plano':'Voltar ao treino','soft full'):controls('complete',final?'Concluir e aplicar na frase':'Concluir e avançar',final?'v-primary full':'soft full'))+'</div></div></section>';
 }
 function refreshSettings(){
- halt(true);player.at=0;player.finished=false;player.audition=null;host.innerHTML=studio(current(),library[player.id]);if(capture)meter('Microfone ativo.');
+ halt(true);player.readings={};player.at=0;player.finished=false;player.audition=null;host.innerHTML=studio(current(),library[player.id]);if(capture)meter('Microfone ativo.');
  host.querySelector('.tuning').open=true
 }
 document.addEventListener('change',ev=>{
@@ -894,10 +933,11 @@ function click(cmd){
   if(p.every(it=>x.done.includes(it.id))){x.done=[];x.applied=false;saveProgress()}
   startExercise(p.find(it=>!x.done.includes(it.id)).id,true);return
  }
+ if(cmd==='exit'&&daily){const exit=daily.exit;stop();exit();return}
  if(cmd==='exit'){stop();draw();window.scrollTo(0,0);return}
  if(cmd==='play'){play();return}
  if(cmd==='tune'){toggleMic();return}
- if(cmd==='restart'){halt(true);player.at=0;play();return}
+ if(cmd==='restart'){player.readings={};halt(true);player.at=0;play();return}
  if(cmd==='lower'||cmd==='higher'){
   const it=library[player.id],now=rootFor(it,current().analysis,0);
   const [lo,hi]=bounds(it);
@@ -965,6 +1005,6 @@ window.addEventListener('pagehide',()=>{stop();attempt?.stop()});
 window.addEventListener('pageshow',ev=>{
  if(ev.persisted&&host?.querySelector('.am')&&!busy){status='Se a consulta não foi concluída, toque em Tentar análise.';draw()}
 });
-return {videoId,shortcut,returning,finishLogin,render,pick,stop,validate:cleanStore,_test:{videoId,midi,normalize,compatibility,plan,note,targetNotes,score,startFor,exercises,refData}};
+return {lesson,drill,videoId,shortcut,returning,finishLogin,render,pick,stop,validate:cleanStore,_test:{videoId,midi,normalize,compatibility,plan,note,targetNotes,score,startFor,exercises,refData}};
 })();
 

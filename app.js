@@ -54,7 +54,7 @@ function go(n,filter={}){
  }
  modal.close();page=n;f={...cleanFilter(),...filter};render();window.scrollTo(0,0);main.focus({preventScroll:true})
 }
-window.addEventListener('hashchange',()=>{if(AnalysisMusic.shortcut(location.hash)){history.replaceState(history.state,'',location.pathname);go(6)}})
+window.addEventListener('hashchange',()=>{if(location.hash==='#minha-voz'){history.replaceState(history.state,'',location.pathname);go(4)}else if(AnalysisMusic.shortcut(location.hash)){history.replaceState(history.state,'',location.pathname);go(6)}})
 window.addEventListener('popstate',e=>{
  modal.close()
  let route=e.state
@@ -122,7 +122,7 @@ document.addEventListener('visibilitychange',setSpin)
 function home(){
  let rows=all(),last=state.logs.find(x=>get(x.id))
  const favorites=rows.filter(x=>meta(x.id).fav).length,practiced=new Set(state.logs.map(x=>x.id)).size
- main.innerHTML='<section class="hero">'+
+ main.innerHTML=Rotina.reminder()+'<section class="hero">'+
  '<button class="turntable" data-do="spin"><span class="vinyl"><span class="label">'+icon('logo')+'</span></span><span class="spinControl"></span></button>'+
  '<div class="stats"><small>Meu catálogo</small><div><em class="count">'+rows.length+'</em> músicas</div><p class="summary"><span>'+favorites+(favorites===1?' favorita':' favoritas')+'</span><span>'+practiced+(practiced===1?' praticada':' praticadas')+'</span></p></div>'+
  '<div class="heroActions">'+button('picker','Escolher música','primary','search')+button('random','Sortear','shuffle','shuffle')+'</div></section>'+
@@ -387,7 +387,7 @@ const warning='<p>Descanse a voz. Evite insistir no canto com rouquidão ou desc
 function voice(){
  selected=''
  let v=state.voice
- main.innerHTML='<h1>Minha Voz</h1>'+button('analysis','Análise Musical','primary full am-entry','logo')+'<a class="full am-entry" href="#treinos">Treinos vocais</a><div class="card">'+button('map','Mapeamento Visual da Voz','primary full','logo')+'<p>Extensão medida · '+esc([v.min,v.max].filter(Boolean).join(' a ')||'A medir')+'</p><p>Tessitura confortável · '+esc([v.low,v.high].filter(Boolean).join(' a ')||'A medir')+'</p>'+button('voiceEdit','Registrar minhas notas','full')+'<p>'+esc(v.notes)+'</p></div><div class="card"><h2>Como está sua voz?</h2>'+conditions.map((s,i)=>button('check:'+i,s,'full')).join('')+'<p class="note">Registro opcional. Sem diagnóstico clínico.</p>'+state.checks.slice(0,7).map((v,i)=>'<small>'+fmt(v.date)+' · '+esc(v.text)+'</small>'+(!i&&v.text!==conditions[0]?warning:'')).join('')+'</div>'+button('go:5','Minha Evolução','full','stats')
+ main.innerHTML='<h1>Minha Voz</h1>'+Rotina.dashboard()+button('analysis','Análise Musical','primary full am-entry','logo')+'<a class="full am-entry" href="#treinos">Treinos vocais</a><div class="card">'+button('map','Mapeamento Visual da Voz','primary full','logo')+'<p>Extensão medida · '+esc([v.min,v.max].filter(Boolean).join(' a ')||'A medir')+'</p><p>Tessitura confortável · '+esc([v.low,v.high].filter(Boolean).join(' a ')||'A medir')+'</p>'+button('voiceEdit','Registrar minhas notas','full')+'<p>'+esc(v.notes)+'</p></div><div class="card"><h2>Como está sua voz?</h2>'+conditions.map((s,i)=>button('check:'+i,s,'full')).join('')+'<p class="note">Registro opcional. Sem diagnóstico clínico.</p>'+state.checks.slice(0,7).map((v,i)=>'<small>'+fmt(v.date)+' · '+esc(v.text)+'</small>'+(!i&&v.text!==conditions[0]?warning:'')).join('')+'</div>'+button('go:5','Minha Evolução','full','stats')
 }
 const numberNote=s=>{let n=/^([A-G])([#♯b♭]?)([0-8])$/.exec(s||'');return n?(+n[3]+1)*12+'C D EF G A B'.indexOf(n[1])+('♯#'.includes(n[2])&&n[2]?1:n[2]?-1:0):NaN}
 function voiceEdit(){let v=state.voice
@@ -398,7 +398,7 @@ function stopMic(){
  if(ctx)ctx.close().catch(()=>{});ctx=null
 }
 function map(){
- popup('Mapeamento Visual da Voz',(selected?'<p>'+esc(get(selected).t)+' · '+esc(meta(selected).pitches||'Sem notas informadas')+'</p>':'')+
+ popup('Mapeamento Visual da Voz',button('vp:measure','Mapear minha região','primary full')+(selected?'<p>'+esc(get(selected).t)+' · '+esc(meta(selected).pitches||'Sem notas informadas')+'</p>':'')+
  '<div class="heading">'+button('oct:-1','−')+'<strong id="oct"></strong>'+button('oct:1','+')+'</div><div id="keys"></div><div id="reference"></div><p class="note">Linha simples indica extensão. Dupla indica conforto. Tracejado indica nota cadastrada na ficha. Laranja indica referência ou detecção.</p><p class="note">Grave, médio e agudo são relativos às suas medidas. A região média é a parte central do intervalo cadastrado.</p><div id="readout" role="status"></div><div class="actions">'+button('listen','Ativar microfone','primary','mic')+button('stop','Parar')+'</div><small>Use voz isolada. Ruído e harmônicos podem causar erros de oitava. Uma nota não identifica a tonalidade. Áudio processado apenas neste dispositivo.</small>'+(selected?button('song:'+selected,'Voltar à ficha','full'):''))
  draw()
 }
@@ -416,7 +416,7 @@ function draw(detected){
  let reg=refNote>=min&&refNote<=max?['grave','médio','agudo'][Math.floor(3*(refNote-min)/(max-min+1))]:''
  $('#reference').textContent=refNote==null?'Toque em uma tecla para definir a referência.':'Referência · '+note(refNote)+' · '+notes[refNote%12]+' · '+hz(refNote).toFixed(1)+' Hz '+reg
 }
-async function listen(){
+async function listen(guided=false){
  stopMic();let token=session,el=$('#readout')
  try{
  el.textContent='Aguardando permissão…'
@@ -427,11 +427,12 @@ async function listen(){
  stream=s
  let an=audio.createAnalyser();an.fftSize=4096
  audio.createMediaStreamSource(s).connect(an)
- let a=new Float32Array(an.fftSize),recent=[]
+ let a=new Float32Array(an.fftSize),recent=[],scan=guided?Rotina.capture():null
  function update(){
  if(token!==session)return
  an.getFloatTimeDomainData(a)
  let freq=frequency(a,audio.sampleRate)
+ if(scan){if(!scan(freq))timer=setTimeout(update,140);return}
  if(freq){
  let value=69+12*Math.log2(freq/440),n=Math.round(value)
  recent.push(value);if(recent.length>5)recent.shift()
@@ -461,6 +462,7 @@ function validate(s){
  if(!validId(k)||k!==x.id||!x.a.trim()||!x.t.trim()||!x.g.trim()||!levels.includes(x.level)||!eras.includes(x.era)||!Array.isArray(x.links)||x.links.length!==3||x.links.some(l=>!external(l.url)||typeof l.status!=='string')||(x.source&&!external(x.source))||typeof x.sub!=='string')throw Error()
  }
  if(new Set(s.deleted).size!==s.deleted.length||!s.deleted.every(validId)||!Object.keys(s.meta).every(validId)||!Object.values(s.meta).every(v=>v&&typeof v==='object'&&(!v.pitches||typeof v.pitches==='string')))throw Error()
+ if(s.vocalPlan)s.vocalPlan=Rotina.validate(s.vocalPlan)
  if(s.analysis!==undefined)s.analysis=AnalysisMusic.validate(s.analysis)
  if(!s.logs.every(l=>validId(l.id)&&strings(l)&&/^\d{4}-\d{2}-\d{2}$/.test(l.date))||!s.checks.every(c=>conditions.includes(c.text)&&typeof c.date==='string'))throw Error()
  let titles=new Set()
@@ -484,6 +486,7 @@ modal.onsubmit=e=>{
  e.preventDefault()
  let d=Object.fromEntries([...new FormData(e.target)].map(([k,v])=>[k,v.trim()])),kind=e.target.dataset.kind
  let id=selected,m=meta(id)
+ if(kind==='profile'||kind==='plan')return Rotina.submit(kind,d)
  if(kind==='import')return saveImport(e.target,d)
  if(kind==='settings'){
  state.theme={'Escuro Suave':'escuro','Conforto Visual':'areia','Claro Suave':'claro'}[d.theme];state.size=['Normal','Grande','Extragrande'].indexOf(d.size);if(state.reduce!==(d.reduce==='Sim')){paused=false;manualPlay=false};state.reduce=d.reduce==='Sim'
@@ -512,7 +515,7 @@ modal.onsubmit=e=>{
  }else if(kind==='voice'){
  let a=['min','max','low','high'].map(k=>numberNote(d[k]))
  if(['min','max','low','high'].some((k,i)=>d[k]&&isNaN(a[i]))||a[0]>a[1]||a[2]>a[3]||a[2]<a[0]||a[3]>a[1]||a[3]<a[0]||a[2]>a[1])return alert('Confira as notas e os limites da extensão e do conforto.')
- state.voice=d
+ state.voice={...state.voice,...d}
  }
  save();render()
  if(['edit','personal'].includes(kind))song(id)
@@ -562,6 +565,7 @@ document.addEventListener('click',e=>{
  case 'personal':popup('Meu tom e notas',form('personal',field('tone','Tom confortável',meta(selected).tone)+field('pitches','Minhas notas no teclado, como F3 G3',meta(selected).pitches)+area('notes','Observações',meta(selected).notes)));break
  case 'delete':if(confirm('Excluir esta música do catálogo? As práticas serão mantidas no histórico.')){state.deleted.push(selected);save();modal.close();render()}break
  case 'check':state.checks.unshift({date:localDate(),text:conditions[+arg]});save();voice();if(+arg)popup('Condição registrada',warning);break
+ case 'vp':Rotina.action(arg);break
  case 'map':refNote=null;octave=3;map();break
  case 'voiceEdit':voiceEdit();break
  case 'oct':octave=Math.max(0,Math.min(8,octave+Number(arg)));draw();break
@@ -579,7 +583,7 @@ async function boot(){
  if(!base.length)throw Error()
  try{validate(state)}catch{state=structuredClone(defaults);blocked=true}
  render();if(blocked)alert('Armazenamento indisponível ou inválido. Use um backup válido para restaurar.')
- if(AnalysisMusic.returning||AnalysisMusic.shortcut(location.hash)){
+ if(!AnalysisMusic.returning&&location.hash==='#minha-voz'){history.replaceState(null,'',location.pathname);go(4)}else if(AnalysisMusic.returning||AnalysisMusic.shortcut(location.hash)){
   if(location.hash)history.replaceState(null,'',location.pathname)
   go(6)
   if(AnalysisMusic.returning)AnalysisMusic.finishLogin()
