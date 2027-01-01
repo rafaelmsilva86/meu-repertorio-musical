@@ -35,6 +35,26 @@ async function tick(seconds){
    if(v.low)assert.ok(p.every(it=>Math.max(...it.offsets)<=4));
   }
  }
+ // Metadados divergentes, filtro por duração e etapa específica do trecho.
+ const video='JV_et_kRpLU';
+ assert.equal(t.videoId('https://m.youtube.com/watch?v='+video),video);
+ const stored={id:video,title:'Artista A e Artista B - teste',analysis:{source:'gemini',artist:'Artista A e Outro',
+  demands:['projection','agility','dynamics','transition'],low:'F3',high:'C5',
+  sections:[{start:36,end:39,focus:'agilidade em melismas'},{start:139,end:142,focus:'projeção'},{start:213,end:216,focus:'dinâmica'}]
+ },segment:2};
+ const restore=x=>{app.shortcut('#preparacao?v='+x.id);app.render(host,{low:'C3',high:'E4'},{items:[x]},()=>true)};
+ restore(stored);
+ assert.match(host.innerHTML,/Plano provisório/);assert.match(host.innerHTML,/t=36s/);
+ assert.doesNotMatch(host.innerHTML,/3:33|t=213s|Outro/);
+ assert.equal(ids(t.current()),'soft,flow,rhythm,turn,transfer');
+ await click('section:1');assert.match(host.innerHTML,/t=139s/);
+ assert.equal(ids(t.current()),'soft,flow,agility,projection,transfer');
+ await click('tab:analysis');assert.doesNotMatch(host.innerHTML,/3:33|t=213s|semitons/);
+ await click('tab:overview');assert.doesNotMatch(host.innerHTML,/Outro/);
+ restore({...stored,id:'abc12345678',duration:38});assert.doesNotMatch(host.innerHTML,/&amp;t=|3:33/);
+ restore({...stored,id:'abc12345678',duration:39});assert.match(host.innerHTML,/t=36s/);
+ assert.doesNotMatch(host.innerHTML,/2:19|3:33/);
+ restore({...stored,id:'abc12345678',duration:0});assert.match(host.innerHTML,/não foi confirmada/);
  const ref='#preparacao?v=6CI8FE15AlU';
  go(ref);assert.equal(ids(t.current()),'warm,sustain,pitch,range,transfer');
  assert.equal(t.following('transfer'),undefined);
@@ -54,7 +74,7 @@ async function tick(seconds){
  await click('play');for(let j=0;j<4;j++)await tick(18);
  assert.equal(t.playerNow(),null);assert.equal(t.current().done.length,4);assert.ok(!t.current().done.includes('soft'));
  await click('tab:train');await click('lab:hub');await click('lab:technique');
- assert.equal((host.innerHTML.match(/data-am="exercise:/g)||[]).length,14);
+ assert.equal((host.innerHTML.match(/data-am="exercise:/g)||[]).length,15);
  await click('exercise:soft');await tick(15);await click('exit');
  assert.equal(t.current().done.length,4);
  await click('lab:focus');assert.match(host.innerHTML,/Prioridades da música/);
