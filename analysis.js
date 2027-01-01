@@ -24,18 +24,70 @@ function videoId(value){
 }
 const urlFor=id=>'https://www.youtube.com/watch?v='+id;
 const bounded=(v,n=300)=>typeof v==='string'?v.trim().slice(0,n):'';
+const ENGINE='18.0';
+const localItem=x=>x?.id?.startsWith('local-');
+const legacy=a=>a?.source==='gemini'&&a.engine!==ENGINE;
+const version=a=>!a?'Sem análise':a.source==='reference'?'Referência enviada':(a.engine===ENGINE?'Motor '+ENGINE:'Versão anterior não validada')+' · '+({manual:'Dados informados',audio:'Áudio local',gemini:'Estimativa por link'}[a.source]||'Origem desconhecida');
+const spanOf=a=>midi(a?.low)!==null&&midi(a?.high)!==null?midi(a.high)-midi(a.low):null;
 function normalize(raw,source){
+ const engine=raw?.engine===ENGINE?ENGINE:'anterior';
+ const local=source==='audio'&&engine===ENGINE;
+ const link=source==='gemini'&&engine===ENGINE;
+ const a=fields(raw,local?'audio':source);
+ a.engine=engine;
+ if(source==='audio'&&!local)throw Error('Versão de áudio incompatível.');
+ if(local){
+  const stats=raw.stats,span=spanOf(a);
+  if(span!==null&&stats&&['held','longest','intervals','jumps','largest','voiced'].every(k=>Number.isFinite(stats[k])&&stats[k]>=0)&&stats.span===span){
+   a.stats={span,sizes:bounded(stats.sizes,500)};
+   for(const k of ['held','longest','intervals','jumps','largest','voiced'])a.stats[k]=stats[k];
+   a.stats.enough=stats.enough===true&&stats.intervals>=3&&stats.voiced>=4&&a.distribution.length>=3;
+  }else{
+   a.low=a.high=a.center=a.tessituraLow=a.tessituraHigh='';a.distribution=[];a.demands=[];a.sections=[];
+  }
+ }
+ if(link){
+  a.key=a.low=a.high=a.center=a.artist=a.tessituraLow=a.tessituraHigh='';a.distribution=[];
+  a.model=bounded(raw.model,60);
+  a.layout=bounded(raw.layout,24);
+  a.sections=['solo','alternating','overlap'].includes(a.layout)?a.sections.filter(s=>s.cue&&s.end-s.start<=60):[];
+  a.demands=[...new Set(a.sections.map(s=>s.cue))];
+ }
+ return a;
+}
+function eligible(x){
+ const a=x?.analysis;if(!a||legacy(a))return false;
+ if(a.source==='audio')return !!a.stats?.enough;
+ if(a.source==='gemini')return !!sectionsFor(x).length;
+ return !!(a.demands.length||spanOf(a)!==null||a.source==='reference');
+}
+function evidence(x){
+ if(!eligible(x))return null;
+ const a=x.analysis;
+ return a.source==='gemini'?{...a,demands:[...new Set(sectionsFor(x).map(s=>s.cue))]}:a;
+}
+function measurements(a){
+ if(a?.source!=='audio'||!a.stats)return '';
+ const s=a.stats;
+ return '<div class="v-info"><h3>Voz isolada</h3><p>'+s.voiced+' s de som estável analisado. Extensão de '+s.span+' semitons. A tessitura cobre os 80% centrais do tempo detectado.</p>'+
+ '<p>'+s.intervals+' mudanças de nota próximas no tempo. '+s.jumps+' saltos de pelo menos 5 semitons.'+(s.intervals?' Maior intervalo de '+s.largest+' semitons.':'')+'</p>'+
+ (s.sizes?'<small>Intervalos em semitons × ocorrências · '+e(s.sizes)+'</small>':'')+
+ '<p>'+s.held+' sustentações de pelo menos 1,2 s. Maior duração contínua estimada de '+s.longest+' s.</p>'+
+ (!s.enough?'<small>Amostra curta ou pouco variada para orientar o tom. Grave uma frase mais longa.</small>':'')+'</div>';
+}
+function fields(raw,source){
  if(!raw||typeof raw!=='object')throw Error('Resposta sem dados de análise.');
  const lo=midi(raw.low),hi=midi(raw.high),tl=midi(raw.tessituraLow),th=midi(raw.tessituraHigh);
  const ordered=lo!==null&&hi!==null&&lo<=hi;
  const tess=tl!==null&&th!==null&&tl<=th&&(!ordered||tl>=lo&&th<=hi);
  const selected=[...new Set(Array.isArray(raw.demands)?raw.demands.filter(k=>Object.hasOwn(demands,k)):[])].slice(0,8);
- const distribution=(Array.isArray(raw.distribution)?raw.distribution:[]).filter(x=>x&&midi(x.pitch)!==null&&Number.isFinite(x.weight)&&x.weight>0&&x.weight<=100&&(!ordered||(midi(x.pitch)>=lo&&midi(x.pitch)<=hi))).slice(0,16).map(x=>({pitch:note(midi(x.pitch)),weight:x.weight})).sort((a,b)=>midi(a.pitch)-midi(b.pitch));
- const sections=(Array.isArray(raw.sections)?raw.sections:[]).filter(x=>x&&Number.isInteger(x.start)&&Number.isInteger(x.end)&&x.start>=0&&x.end>x.start&&x.end<=86400&&bounded(x.focus)).slice(0,5).map(x=>({start:x.start,end:x.end,focus:bounded(x.focus,240)}));
+ const distribution=(Array.isArray(raw.distribution)?raw.distribution:[]).filter(x=>x&&midi(x.pitch)!==null&&Number.isFinite(x.weight)&&x.weight>0&&x.weight<=(source==='audio'?360:100)&&(!ordered||(midi(x.pitch)>=lo&&midi(x.pitch)<=hi))).slice(0,source==='audio'?108:16).map(x=>({pitch:note(midi(x.pitch)),weight:x.weight})).sort((a,b)=>midi(a.pitch)-midi(b.pitch));
+ const sections=(Array.isArray(raw.sections)?raw.sections:[]).filter(x=>x&&Number.isInteger(x.start)&&Number.isInteger(x.end)&&x.start>=0&&x.end>x.start&&x.end<=86400&&bounded(x.focus)).slice(0,5).map(x=>({start:x.start,end:x.end,focus:bounded(x.focus,240),cue:Object.hasOwn(demands,x.cue)?x.cue:''}));
  const center=midi(raw.center);
- return {distribution,sections,artist:bounded(raw.artist,100),center:center!==null&&(!ordered||center>=lo&&center<=hi)?note(center):'',source:source==='gemini'?'gemini':'manual',key:bounded(raw.key,40),low:ordered?note(lo):'',high:ordered?note(hi):'',tessituraLow:tess?note(tl):'',tessituraHigh:tess?note(th):'',summary:bounded(raw.summary,900),attention:bounded(raw.attention,300),demands:selected,limitations:bounded(raw.limitations,500)};
+ return {distribution,sections,artist:bounded(raw.artist,100),center:center!==null&&(!ordered||center>=lo&&center<=hi)?note(center):'',source:source==='gemini'?'gemini':source==='audio'?'audio':'manual',key:bounded(raw.key,40),low:ordered?note(lo):'',high:ordered?note(hi):'',tessituraLow:tess?note(tl):'',tessituraHigh:tess?note(th):'',summary:bounded(raw.summary,900),attention:bounded(raw.attention,300),demands:selected,limitations:bounded(raw.limitations,500)};
 }
 function compatibility(a,v){
+ if(a?.source==='gemini'||a?.source==='reference'||a?.source==='audio'&&!a.stats?.enough)return null;
  const lo=midi(a?.low),hi=midi(a?.high),cl=midi(v?.low),ch=midi(v?.high);
  if([lo,hi,cl,ch].includes(null)||lo>hi||cl>ch)return null;
  const tl=midi(a.tessituraLow),th=midi(a.tessituraHigh);
@@ -88,11 +140,12 @@ function fits(it,v){
  return lo===null||hi===null||lo>hi||hi-lo>=Math.max(...it.offsets);
 }
 function plan(a,v){
- const tags=a?.demands||[],span=midi(a?.high)-midi(a?.low);
+ if(legacy(a))a=null;
+ const tags=a?.demands||[],span=spanOf(a);
  const coordination=tags.find(t=>t==='rhythm'||t==='agility');
  const focus=tags.find(t=>['range','transition','projection','dynamics'].includes(t));
  const ids=a?.source==='reference'?['warm','sustain','pitch','range','transfer']:[
-  tags.includes('agility')||span<7?'soft':'warm',
+  tags.includes('agility')||span!==null&&span<7?'soft':'warm',
   tags.includes('sustain')?'sustain':'flow',
   coordination||'pitch',focus||(span>=9?'range':'transition'),
   tags.includes('articulation')?'articulation':'transfer'
@@ -111,14 +164,16 @@ function progressOf(x){
 // Fonte da duração em segundos: https://subsrank.com/video/JV_et_kRpLU
 const lengths=new Map([['JV_et_kRpLU',154]]);
 const seconds=n=>Number.isInteger(n)&&n>0&&n<=86400?n:0;
-const durationOf=x=>lengths.get(x.id)||seconds(x.duration);
+const durationOf=x=>x.analysis?.source==='audio'?0:lengths.get(x.id)||seconds(x.duration);
 function sectionsFor(x){
+ if(legacy(x.analysis))return [];
  const limit=durationOf(x);
  return (x.analysis?.sections||[]).filter(s=>!limit||s.end<=limit);
 }
 function review(x){
  const a=x.analysis;
  if(a?.source!=='gemini')return '';
+ if(legacy(a))return 'Análise antiga sem validação acústica. Os valores originais estão no histórico e não orientam o treino. Reanalise o link ou use um arquivo autorizado.';
  const warnings=[];
  const words=text=>String(text||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/[a-z0-9]{2,}/g)||[];
  const title=words(x.title);
@@ -130,7 +185,7 @@ function review(x){
 }
 function timing(x){
  const a=x.analysis;
- if(a?.source!=='gemini'||!a.sections.length)return '';
+ if(a?.source!=='gemini'||legacy(a)||!a.sections.length)return '';
  const n=durationOf(x);
  const detail='<p class="hint">'+(n?'Duração de '+time(n)+'. Os horários dentro desse limite ainda são estimativas.':'Horários estimados. A duração deste vídeo não foi confirmada.')+'</p>';
  if(lengths.has(x.id))return detail;
@@ -139,20 +194,21 @@ function timing(x){
   '<button class="full">Filtrar trechos</button><small>Deixe vazio para desfazer o filtro.</small></form></details>';
 }
 function specific(x){
- const s=section(x),a=x.analysis;
+ const s=section(x),a=evidence(x);
  if(!a||!s||a.source==='reference'&&s===a.sections[0])return a;
  // Só prioriza exigências já presentes na análise da música.
  const cues={sustain:/sustent|long[oa]/,projection:/projeção/,range:/agud|alcance|extensão/,rhythm:/ritm|pulso/,
   transition:/passagem|registro/,agility:/rápid|agilidade|melisma/,articulation:/dicção|articula/,dynamics:/dinâmica|intensidade/};
  const focus=s.focus.toLowerCase();
+ if(s.cue&&a.demands.includes(s.cue))return {...a,source:'section',cue:s.cue,demands:[s.cue,...a.demands.filter(t=>t!==s.cue)]};
  const tags=a.demands.filter(k=>cues[k]?.test(focus)).sort((i,j)=>focus.search(cues[i])-focus.search(cues[j]));
  if(!tags.length)return a;
  return {...a,source:'section',cue:tags[0],demands:[...new Set([...tags,...a.demands])]};
 }
 function route(x){
  const a=specific(x);
- const steps=plan(x.analysis,profile);
- if(a!==x.analysis){
+ const steps=plan(evidence(x),profile);
+ if(a?.source==='section'){
   steps[3]=plan(a,profile)[3];
   if(a.cue==='agility'){
    steps[2]=library.rhythm;
@@ -167,8 +223,8 @@ function route(x){
 function section(x){const list=sectionsFor(x);return list.includes(x.analysis?.sections?.[x.segment])?x.analysis.sections[x.segment]:list[0]}
 function passage(x){
  const s=section(x);
- return '<p>'+e(s?.focus||x.analysis?.attention||'Escolha uma frase curta em que você sente dificuldade.')+'</p>'+
- '<a class="full" href="'+urlFor(x.id)+(s?'&amp;t='+s.start+'s':'')+'" target="_blank" rel="noopener noreferrer">Ouvir '+(s?time(s.start)+' a '+time(s.end):'no YouTube')+' ↗</a>';
+ return '<p>'+e(s?.focus||evidence(x)?.attention||'Escolha uma frase curta em que você sente dificuldade.')+'</p>'+
+ (localItem(x)||x.analysis?.source==='audio'?'<small>'+(s?time(s.start)+' a '+time(s.end)+' · ':'')+'Use o trecho do seu arquivo.</small>':'<a class="full" href="'+urlFor(x.id)+(s?'&amp;t='+s.start+'s':'')+'" target="_blank" rel="noopener noreferrer">Ouvir '+(s?time(s.start)+' a '+time(s.end):'no YouTube')+' ↗</a>');
 }
 function application(x){
  const syllable=route(x)[4].syllables[0],fit=review(x)?null:compatibility(x.analysis,profile);
@@ -176,7 +232,7 @@ function application(x){
  '<ol><li>Ouça uma frase curta. Marque o pulso com a mão e escolha onde respirar.</li>'+
  '<li>Volte aqui. Cante a melodia de memória com '+syllable+'. Use só as vogais da frase na segunda vez.</li>'+
  '<li>Repita com a letra. Confira a entrada, a chegada à nota mais alta e a duração da última vogal.</li></ol>'+
- '<p class="hint">O vídeo mantém o tom original. '+(fit?.shift?'Experimente cantar sem a gravação, '+Math.abs(fit.shift)+(Math.abs(fit.shift)===1?' semitom ':' semitons ')+(fit.shift>0?'acima':'abaixo')+'. ':'')+'Fique na sua região confortável. A avaliação desta etapa é sua.</p>'+
+ '<p class="hint">O áudio original permanece no mesmo tom. '+(fit?.shift&&!fit.outside?'Experimente cantar sem a gravação, '+Math.abs(fit.shift)+(Math.abs(fit.shift)===1?' semitom ':' semitons ')+(fit.shift>0?'acima':'abaixo')+'. ':'')+'Fique na sua região confortável. A avaliação desta etapa é sua.</p>'+
  controls('applied',x.applied?'Aplicação concluída ✓':'Cantei a frase','v-primary full')+
  controls('tab:train','Voltar à preparação','soft full')+'</article>';
 }
@@ -184,7 +240,7 @@ const hasRange=()=>midi(profile.low)!==null&&midi(profile.high)!==null&&midi(pro
 function startFor(it,a){
  const span=Math.max(...it.offsets),lo=hasRange()?midi(profile.low):40,hi=hasRange()?midi(profile.high):72;
  if(daily)return clamp(daily.center-Math.round(span/2)-1,lo,Math.max(lo,hi-span));
- const unreliable=a&&current()?.analysis===a&&review(current());
+ const unreliable=legacy(a)||a?.source==='audio'&&!a.stats?.enough||a&&current()?.analysis===a&&review(current());
  const center=unreliable?null:midi(a?.center),fit=unreliable?null:compatibility(a,profile);
  let root=center!==null?center+(fit?.shift||0)-Math.round(span/2):hasRange()?Math.round((lo+hi-span)/2):59;
  if(!hasRange())root=clamp(root,59,60);
@@ -304,13 +360,14 @@ async function analyze(id){
   if(!result.analysis)throw Error('Não foi possível analisar o vídeo.');
   const item=data.items.find(i=>i.id===id);if(!item)return;
   item.title=bounded(result.title,150)||item.title;
-  const next=normalize(result.analysis,'gemini');
-  if(withoutEvidence(next)&&item.analysis&&!withoutEvidence(item.analysis)){
-   status='A nova consulta não confirmou canto. Mantivemos o resultado anterior.';return
+  if(result.analysis.engine!==ENGINE)throw Error('O servidor não confirmou a versão do motor. O resultado anterior foi preservado.');
+  const next=normalize({...result.analysis,model:result.model},'gemini');
+  if(!eligible({...item,analysis:next})&&item.analysis){
+   status='Sem evidência suficiente na nova consulta. Resultado anterior preservado.';return
   }
-  archive(item);item.analysis=next;item.done=[];Object.assign(item,progressOf({}));
-  if(!persist()){status='Resultado disponível apenas nesta tela.';return}
-  view='overview';status=withoutEvidence(item.analysis)?'Sem dados de canto suficientes. Treino não gerado.':'Estimativa concluída. Confira os dados antes de treinar.';
+  const previous=structuredClone(item);archive(item);item.analysis=next;item.done=[];Object.assign(item,progressOf({}));
+  if(!persist()){Object.assign(item,previous,{versions:previous.versions||[]});status='Armazenamento insuficiente. Resultado anterior preservado.';return}
+  view='overview';status=!eligible(item)?'Sem dados de canto suficientes para um plano específico.':'Indícios por trecho. Para medir notas, use a faixa vocal isolada.';
  }catch(err){status='Análise não concluída. '+failureMessage(err)}
  finally{busy=false;if(host?.querySelector('.am'))draw()}
 }
@@ -321,15 +378,16 @@ function archive(x){
  x.date=new Date().toISOString();
 }
 function versions(x){
- if(!x.versions?.length)return '';
- return '<details class="card"><summary>Análises anteriores · '+x.versions.length+'</summary>'+x.versions.map(v=>{
+ const history=legacy(x.analysis)?[x,...(x.versions||[])]:x.versions;
+ if(!history?.length)return '';
+ return '<details class="card"><summary>Análises anteriores · '+history.length+'</summary>'+history.map(v=>{
   const a=v.analysis;
-  return '<details><summary>'+e(v.date?.slice(0,10))+' · '+e(a.key||'Tom em aberto')+'</summary><p>'+e([a.low,a.high,a.tessituraLow,a.tessituraHigh].filter(Boolean).join(' · '))+'</p><p>'+e(a.attention)+'</p><p>'+e(a.summary)+'</p><p>'+e(a.demands.map(k=>demands[k]).join(', '))+'</p><small>'+e(v.done.map(k=>library[k]?.name).join(' · '))+'</small></details>'
+  return '<details><summary>'+e(version(a))+' · '+e(v.date?.slice(0,10))+' · '+e(a.key||'Tom em aberto')+'</summary><p>'+e([a.low,a.high,a.tessituraLow,a.tessituraHigh].filter(Boolean).join(' · '))+'</p><p>'+e(a.attention)+'</p><p>'+e(a.summary)+'</p><p>'+e(a.demands.map(k=>demands[k]).join(', '))+'</p><small>'+e(v.done.map(k=>library[k]?.name).join(' · '))+'</small></details>'
  }).join('')+'</details>';
 }
 function cleanStore(s){
  if(!s||typeof s!=='object')return newStore();
- return {items:(Array.isArray(s.items)?s.items:[]).filter(x=>x&&typeof x==='object'&&/^[a-zA-Z0-9_-]{11}$/.test(x.id)).map(x=>({...progressOf(x),versions:Array.isArray(x.versions)?x.versions.filter(v=>v?.analysis).map(v=>({...progressOf(v),analysis:normalize(v.analysis,v.analysis.source),date:bounded(v.date,35),done:Array.isArray(v.done)?v.done.filter(k=>Object.hasOwn(library,k)):[]})):[],duration:seconds(x.duration),id:x.id,title:bounded(x.title,150),songId:bounded(x.songId,80),date:bounded(x.date,35),analysis:x.analysis?normalize(x.analysis,x.analysis.source):null,done:Array.isArray(x.done)?x.done.filter(k=>Object.hasOwn(library,k)):[],minutes:[5,10,15].includes(x.minutes)?x.minutes:5,practice:Array.isArray(x.practice)?x.practice.filter(p=>p&&typeof p==='object').map(p=>({date:bounded(p.date,35),comfort:bounded(p.comfort,60),notes:bounded(p.notes,300)})):[]})),endpoint:SERVER,minutes:[5,10,15].includes(s.minutes)?s.minutes:5};
+ return {items:(Array.isArray(s.items)?s.items:[]).filter(x=>x&&typeof x==='object'&&/^(?:[a-zA-Z0-9_-]{11}|local-[a-f0-9-]{36})$/.test(x.id)).map(x=>({...progressOf(x),versions:Array.isArray(x.versions)?x.versions.filter(v=>v?.analysis).map(v=>({...progressOf(v),analysis:normalize(v.analysis,v.analysis.source),date:bounded(v.date,35),done:Array.isArray(v.done)?v.done.filter(k=>Object.hasOwn(library,k)):[]})):[],duration:seconds(x.duration),id:x.id,title:bounded(x.title,150),songId:bounded(x.songId,80),date:bounded(x.date,35),analysis:x.analysis?normalize(x.analysis,x.analysis.source):null,done:Array.isArray(x.done)?x.done.filter(k=>Object.hasOwn(library,k)):[],minutes:[5,10,15].includes(x.minutes)?x.minutes:5,practice:Array.isArray(x.practice)?x.practice.filter(p=>p&&typeof p==='object').map(p=>({date:bounded(p.date,35),comfort:bounded(p.comfort,60),notes:bounded(p.notes,300)})):[]})),endpoint:SERVER,minutes:[5,10,15].includes(s.minutes)?s.minutes:5};
 }
 const persist=()=>saveState(data);
 const current=()=>preview||data?.items.find(x=>x.id===selected)||(lab?free:null);
@@ -349,8 +407,8 @@ function render(node,v,s,save){
  if(player?.running)halt();
  host=node;profile=v||{};data=cleanStore(s);saveState=save;
  if(prefill?.training&&!preview){
-  const saved=data.items.find(i=>i.id===videoId(prefill.link)&&i.analysis&&!withoutEvidence(i.analysis));
-  if(saved){selected=saved.id;prefill=null;view='train';status='Preparação da análise salva neste aparelho.'}
+  const saved=data.items.find(i=>i.id===videoId(prefill.link));
+  if(saved){selected=saved.id;prefill=null;view=eligible(saved)?'train':'overview';status=eligible(saved)?'Preparação da análise salva neste aparelho.':''}
  }
  if(prefill&&!prefill.formOnly){const x=prefill;prefill=null;const found=linked(x,data.items);if(found){selected=found.id;view='overview'}else{selected=null;view='overview';prefill={title:x.t+' · '+x.a,link:x.links?.find(l=>videoId(l.url))?.url||'',songId:x.id,formOnly:true}}}
  draw();
@@ -801,46 +859,47 @@ function guess(i){
 function draw(){
  halt();if(!host)return;let x=current();if(!x&&selected){selected=null;view='overview'}
  const base='<section class="am"><div class="am-head"><h1>Análise Musical</h1><p>Cole o link e descubra o que treinar antes de cantar.</p></div>';
- const notice='<p class="note">Ao analisar, você confirma que tem autorização para enviar este vídeo público ao Gemini.</p>';
+ const notice='<p class="note">O link permite uma leitura qualitativa. Para medir notas, use áudio autorizado. Ao analisar o link, você confirma que pode enviar o vídeo público ao Gemini.</p>';
  const account=session()||window.AccessDevice?.known()?controls('disconnect','Sair neste aparelho'):'<p class="note">No primeiro acesso, entre pelo GitHub. Este aparelho pode lembrar o acesso até você sair ou apagar os dados.</p>';
  if(!x){
  let p=prefill?.formOnly?prefill:{};
- const visible=data.items.filter(i=>i.id!==demoId||i.analysis?.source==='manual'||i.practice.length||i.done.length);
- host.innerHTML=base+'<div class="card"><form data-am-form="add">'+input('link','Link do YouTube',p.link,'text','required inputmode="url" placeholder="Cole o link do vídeo" autocapitalize="none" spellcheck="false"')+'<small class="note" data-link-status aria-live="polite"></small><input type="hidden" name="songId" value="'+e(p.songId||'')+'"><button class="primary full" '+(busy?'disabled':'')+'>'+(busy?'Aguarde…':'Analisar')+'</button>'+notice+'</form><div data-ref '+(videoId(p.link)===refId?'':'hidden')+'>'+controls('reference','Abrir referência de Ressaca de Saudade','soft full')+'</div>'+account+'</div>'+textStatus()+controls('lab:hub','Treinos vocais','full')+(visible.length?'<h2>Minhas análises</h2>'+visible.map(i=>'<div class="card am-song"><div><b>'+e(i.title)+'</b><small>'+e(i.analysis?(i.analysis.source==='gemini'?'Estimativa Gemini':'Análise manual'):'Pendente de análise')+'</small></div><div class="actions">'+controls('open:'+i.id,'Abrir','primary')+controls('delete:'+i.id,'Remover')+'</div></div>').join(''):'')+'</section>';return;
+ const visible=data.items.filter(i=>i.id!==demoId||i.analysis||i.practice.length||i.done.length);
+ host.innerHTML=base+'<div class="card"><form data-am-form="add">'+input('link','Link do YouTube',p.link,'text','required inputmode="url" placeholder="Cole o link do vídeo" autocapitalize="none" spellcheck="false"')+'<small class="note" data-link-status aria-live="polite"></small><input type="hidden" name="songId" value="'+e(p.songId||'')+'"><button class="primary full" '+(busy?'disabled':'')+'>'+(busy?'Aguarde…':'Analisar')+'</button>'+notice+'</form><div data-ref '+(videoId(p.link)===refId?'':'hidden')+'>'+controls('reference','Abrir referência de Ressaca de Saudade','soft full')+'</div>'+account+'</div>'+textStatus()+audioForm()+controls('lab:hub','Treinos vocais','full')+(visible.length?'<h2>Minhas análises</h2>'+visible.map(i=>'<div class="card am-song"><div><b>'+e(i.title)+'</b><small>'+e(i.analysis?version(i.analysis):'Pendente de análise')+'</small></div><div class="actions">'+controls('open:'+i.id,'Abrir','primary')+controls('delete:'+i.id,'Remover')+'</div></div>').join(''):'')+'</section>';return;
  }
  if(busy&&attempt){host.innerHTML=base+'<div class="card"><h2>'+e(x.title)+'</h2>'+textStatus()+'</div></section>';host.querySelector('.am-status')?.scrollIntoView?.({block:'center'});return}
  if(player){host.innerHTML=studio(x,library[player.id]);return}
  if(lab){host.innerHTML=training(x);return}
- const warning=review(x),a=x.analysis,fit=warning?null:compatibility(a,profile),source=refMode?'Referência enviada':a?.source==='gemini'?'Estimativa do Gemini':a?'Entrada manual':'Sem análise';
- const ready=(!!a&&!withoutEvidence(a))||!!preview;
+ const warning=review(x),a=legacy(x.analysis)?null:evidence(x)||x.analysis,fit=warning?null:compatibility(a,profile),source=version(x.analysis);
+ const ready=eligible(x)||!!preview;
  const tabs='<div class="v-tabs" role="group" aria-label="Sua música">'+[['overview','Resumo'],['analysis','Análise'],['train','Preparação']].map(([id,label])=>'<button type="button" data-am="tab:'+id+'" aria-pressed="'+(view===id)+'">'+(id==='train'?svg('play'):'')+label+'</button>').join('')+'</div>';
  let body='<section class="am detail"><div class="v-top">'+iconBtn('list','Minhas análises','back')+'<h1>Sua música</h1>'+iconBtn('catalog','Repertório','notes')+'</div>'+tabs+textStatus();
- if(warning)body+='<div class="am-status"><b>Confira antes de cantar</b><p>'+e(warning)+'</p><small>Plano provisório. Confirme as notas de ouvido antes de mudar o tom.</small></div>';
+ if(warning)body+='<div class="am-status"><b>Confira antes de cantar</b><p>'+e(warning)+'</p><small>Confirme a versão da gravação antes de trabalhar o tom.</small></div>';
  const links=controls('tab:train','Ver meu plano de preparação →','v-primary full');
  const limits='<details class="limits"><summary>Limitações da análise</summary><p>'+e(a?.limitations||'O link permite estimativas. Valide o tom e a extensão cantando confortavelmente. As notas dos vocalizes são exercícios independentes.')+'</p></details>';
  const manual='<details class="card"><summary>Inserir dados manualmente (sem IA)</summary><form data-am-form="manual">'+input('key','Tom (cifra)',a?.key)+input('low','Nota grave (ex.: C3)',a?.low)+input('high','Nota aguda (ex.: G4)',a?.high)+input('tessituraLow','Tessitura grave (opcional)',a?.tessituraLow)+input('tessituraHigh','Tessitura aguda (opcional)',a?.tessituraHigh)+fieldArea('attention','Principal dificuldade',a?.attention)+fieldArea('summary','Observações',a?.summary)+'<fieldset><legend>Exigências observadas</legend>'+Object.entries(demands).map(([id,l])=>'<label class="am-check"><input type="checkbox" name="demand" value="'+id+'" '+(a?.demands.includes(id)?'checked':'')+'>'+e(l)+'</label>').join('')+'</fieldset><button class="primary full">Salvar análise manual</button></form></details>';
- const refresh=preview?controls('prepare','Usar este link na análise','full'):'<form data-am-form="ai"><button class="full">'+(a?'Analisar novamente':'Tentar análise')+'</button>'+notice+'</form>'+manual;
+ const refresh=preview?(localItem(x)?controls('list','Voltar às análises','full'):controls('prepare','Usar este link na análise','full')):(localItem(x)?'':'<form data-am-form="ai"><button class="full">'+(x.analysis?'Analisar novamente por link':'Tentar análise')+'</button>'+notice+'</form>')+audioForm()+manual;
  const compare=x.id===refId&&!refMode?controls('reference','Ver referência dos prints','full soft'):''; 
  if(view==='apply'&&ready){body+=application(x)}else if(view==='overview'){
-  const artist=a?.source==='gemini'?'YouTube':a?.artist||'YouTube';
-  body+='<article class="v-summary"><a href="'+urlFor(x.id)+'" target="_blank" rel="noopener noreferrer" class="cover" aria-label="Abrir no YouTube"><img data-cover alt="" src="https://i.ytimg.com/vi/'+x.id+'/hqdefault.jpg" referrerpolicy="no-referrer">'+svg('play')+'</a><div class="v-inner"><h2>'+e(x.title)+'</h2><p class="muted">'+e(artist||'YouTube')+'</p>'+
+  const artist=localItem(x)?'Arquivo do aparelho':a?.source==='gemini'?'Título por metadados do YouTube · '+(a.model||'Gemini'):a?.artist||'YouTube';
+  body+='<article class="v-summary">'+(localItem(x)?'':'<a href="'+urlFor(x.id)+'" target="_blank" rel="noopener noreferrer" class="cover" aria-label="Abrir no YouTube"><img data-cover alt="" src="https://i.ytimg.com/vi/'+x.id+'/hqdefault.jpg" referrerpolicy="no-referrer">'+svg('play')+'</a>')+'<div class="v-inner"><h2>'+e(x.title)+'</h2><p class="muted">'+e(artist||'YouTube')+'</p>'+
     metrics([['Tom provável',keyLabel(a?.key)],['Mais grave',pt(midi(a?.low))],['Mais aguda',pt(midi(a?.high))]])+
+    (spanOf(a)!==null?'<p>Extensão · '+spanOf(a)+' semitons</p>':'<small>Traço indica dado não identificado. Nenhuma transposição foi calculada.</small>')+
     '<h3 class="aqua">'+svg('focus')+' Principal ponto de atenção</h3><p>'+e(a?.attention||'Sem informação suficiente sobre o canto.')+'</p><p class="muted">'+e(a?.summary)+'</p><div class="v-origin">'+e(source)+'<b>'+(refMode?'88% na origem':a?.source==='gemini'?'Por link':'')+'</b></div></div></article>';
   if(ready)body+=links;
-  if(!a&&!preview)body+=controls('basic','Treino sem IA','v-primary full');
+  if(!ready&&!preview)body+=controls('basic','Treino sem IA','v-primary full');
   body+=controls('tab:analysis','Ver análise detalhada','full soft')+compare+limits+refresh+versions(x);
  }else if(view==='analysis'){
   const dist=a?.distribution||[],peak=dist.slice().sort((a,b)=>b.weight-a.weight)[0],center=midi(a?.center)||midi(peak?.pitch);
   const lo=midi(a?.low),hi=midi(a?.high);
-  const bars=peak?'<div class="v-chart">'+dist.map(n=>'<div><i style="height:'+Math.round(100*n.weight/peak.weight)+'%" class="'+(n.weight>=peak.weight*.8?'peak':'')+'"></i><span>'+pt(midi(n.pitch))+'</span></div>').join('')+'</div><p class="hint">Barras mais altas indicam maior presença estimada. Não há medição contínua de frequência.</p>':'<p class="muted">Não há distribuição confiável para esta análise.</p>';
-  body+='<div><h2>Análise da música</h2><p class="muted">'+e(source)+(refMode?' · confiança indicada de 88%':'')+'</p></div><details open class="v-info"><summary>Notas e extensão</summary>'+
+  const bars=peak?'<div class="v-chart">'+dist.map(n=>'<div><i style="height:'+Math.round(100*n.weight/peak.weight)+'%" class="'+(n.weight>=peak.weight*.8?'peak':'')+'"></i><span>'+pt(midi(n.pitch))+'</span></div>').join('')+'</div><p class="hint">'+(a.source==='audio'?'Tempo detectado em cada nota · '+dist.map(n=>pt(midi(n.pitch))+' '+n.weight+' s').join(' · '):'Distribuição aproximada da referência.')+'</p>':'<p class="muted">Não há distribuição confiável para esta análise.</p>';
+  body+=measurements(a)+'<div><h2>Análise da música</h2><p class="muted">'+e(source)+(refMode?' · confiança indicada de 88%':'')+'</p></div><details open class="v-info"><summary>Notas e extensão</summary>'+
   metrics([['Mais grave',pt(lo)],['Mais aguda',pt(hi)],['Concentração',pt(center)]])+'<h3>Distribuição das notas</h3>'+bars+
-  '<h3>Notas no teclado</h3>'+keyboard(lo??center??59,hi??center??72,center,dist)+'<p class="hint" data-audition>Toque em uma tecla para ouvir.</p></details>';
-  body+='<div class="v-info"><h2>Trechos mais exigentes</h2>'+timing(x)+(sectionsFor(x).map(s=>'<a class="v-segment" href="'+urlFor(x.id)+'&amp;t='+s.start+'s" target="_blank" rel="noopener noreferrer"><b>'+time(s.start)+' a '+time(s.end)+' ↗</b><span>'+e(s.focus)+'</span></a>').join('')||'<p>'+e(a?.attention||'Sem trechos identificados.')+'</p><small>Sem marcações de tempo confiáveis.</small>')+'</div>';
+  (lo===null||hi===null?'<p>Sem notas vocais identificadas para o teclado.</p>':'<h3>Notas no teclado</h3>'+keyboard(lo,hi,center,dist)+'<p class="hint" data-audition>Toque em uma tecla para ouvir.</p>')+'</details>';
+  body+='<div class="v-info"><h2>Trechos mais exigentes</h2>'+timing(x)+(sectionsFor(x).map(s=>a?.source==='audio'?'<p>'+time(s.start)+' a '+time(s.end)+' · '+e(s.focus)+'</p>':'<a class="v-segment" href="'+urlFor(x.id)+'&amp;t='+s.start+'s" target="_blank" rel="noopener noreferrer"><b>'+time(s.start)+' a '+time(s.end)+' ↗</b><span>'+e(s.focus)+'</span></a>').join('')||'<p>'+e(a?.attention||'Sem trechos identificados.')+'</p><small>Sem marcações de tempo confiáveis.</small>')+'</div>';
   body+='<div class="v-info"><h2>Exigências vocais</h2><div class="pills">'+(a?.demands.map(k=>'<span>'+e(demands[k])+'</span>').join('')||'Sem dados')+'</div><p>Tessitura estimada · '+(a?.tessituraLow?pt(midi(a.tessituraLow))+' a '+pt(midi(a.tessituraHigh)):'não informada')+'</p></div>';
-  body+='<div class="v-info"><h2>Compatibilidade com sua voz</h2><p>'+ (hasRange()?'Região confortável de '+pt(midi(profile.low))+' a '+pt(midi(profile.high))+'.':'Cadastre sua região confortável em Minha Voz para comparar.')+'</p>'+(fit?'<b>'+(fit.shift===0?'Experimente manter o tom':(fit.shift>0?'Suba ':'Baixe ')+Math.abs(fit.shift)+(Math.abs(fit.shift)===1?' semitom':' semitons'))+'</b><p class="hint">'+(fit.outside?'Ainda há notas fora da região cadastrada.':'Confira o conforto no refrão antes de decidir.')+'</p>':'')+'</div>'+(ready?links:'')+compare+limits+refresh+versions(x);
+  body+='<div class="v-info"><h2>Compatibilidade com sua voz</h2><p>'+ (hasRange()?'Região confortável de '+pt(midi(profile.low))+' a '+pt(midi(profile.high))+'.':'Cadastre sua região confortável em Minha Voz para comparar.')+'</p>'+(fit?.outside?'<p>Nenhum ajuste de até 6 semitons acomoda toda a extensão na sua região.</p>':fit?'<b>'+(fit.shift===0?'Experimente manter o tom':(fit.shift>0?'Suba ':'Baixe ')+Math.abs(fit.shift)+(Math.abs(fit.shift)===1?' semitom':' semitons'))+'</b><p class="hint">'+(fit.outside?'Ainda há notas fora da região cadastrada.':'Confira o conforto no refrão antes de decidir.')+'</p>':'')+'</div>'+(ready?links:'')+compare+limits+refresh+versions(x);
  }else if(!ready){
-  body+='<div class="card"><h2>Sem dados de canto suficientes</h2><p>Confira o vídeo ou insira os dados na aba Análise.</p>'+controls('tab:analysis','Ver análise','full')+compare+'</div>';
+  body+='<div class="card"><h2>Sem dados de canto suficientes</h2><p>Use áudio autorizado ou dados manuais na aba Análise.</p>'+controls('tab:analysis','Ver análise','full')+controls('basic','Treino geral sem análise','full')+compare+'</div>';
  }else{
   const top=route(x),total=top.filter(i=>x.done.includes(i.id)).length;
   const duration=n=>time(Math.round(top.reduce((sum,it)=>sum+score(it,a,n).duration,0)));
@@ -933,7 +992,74 @@ document.addEventListener('change',ev=>{
  settings[id]=Number(field.value);refreshSettings()
 });
 function setStatus(msg){status=msg;draw()}
-function withoutEvidence(a){return !!a&&a.source==='gemini'&&!a.demands.length&&!(a.low&&a.high)&&!(a.tessituraLow&&a.tessituraHigh)}
+// Uma mistura nunca alimenta a extensão vocal. Cada faixa solo corresponde a uma voz.
+function audioForm(){
+ return '<details class="card"><summary>Analisar arquivo de áudio</summary><p>Processamento neste aparelho, sem usar a cota do Gemini. Use áudio autorizado da mesma versão. Até 6 minutos e 32 MB por arquivo.</p>'+
+ '<form data-am-form="audio"><label>Música completa ou instrumental · tom provável<input type="file" name="mix" accept="audio/*"></label>'+
+ '<label>Uma voz isolada · notas e extensão<input type="file" name="solo" accept="audio/*"></label>'+
+ '<small>Escolha um ou ambos. Para dueto, use uma faixa por cantor em análises separadas. Não coloque a música completa no campo de voz. O detector não separa cantores nem reconhece instrumentos.</small>'+
+ '<button class="primary full">Analisar neste aparelho</button></form></details>';
+}
+async function decode(file,solo,signal){
+ if(file.size>32*1024*1024)throw Error('Use um arquivo de até 32 MB.');
+ const AC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+ if(!AC||!window.Worker)throw Error('O navegador não suporta análise local. Experimente o Chrome atualizado.');
+ const stop=()=>{if(signal.aborted)throw Error('Análise local cancelada.')};
+ stop();
+ const raw=await file.arrayBuffer();stop();
+ let decoded;
+ try{decoded=await new AC(1,1,12000).decodeAudioData(raw)}
+ catch{throw Error('Falha ao ler o áudio. Tente WAV ou MP3 sem proteção.')}
+ stop();
+ if(decoded.duration>360||decoded.sampleRate!==12000)throw Error('Use um trecho de até 6 minutos compatível com este navegador.');
+ const pcm=new Float32Array(decoded.length);
+ for(let c=0;c<decoded.numberOfChannels;c++){
+  const ch=decoded.getChannelData(c);
+  for(let i=0;i<pcm.length;i++)pcm[i]+=ch[i]/decoded.numberOfChannels;
+ }
+ decoded=null;
+ return new Promise((resolve,reject)=>{
+  const worker=new Worker('./acoustics.js');
+  const done=(err,value)=>{worker.terminate();signal.removeEventListener('abort',cancel);if(err)reject(Error(err));else resolve(value)};
+  const cancel=()=>done('Análise local cancelada.');
+  signal.addEventListener('abort',cancel,{once:true});
+  worker.onerror=()=>done('Analisador indisponível. Reabra o app com internet para atualizar o cache.');
+  worker.onmessage=({data})=>done(data.error,data);
+  worker.postMessage({pcm,rate:12000,solo},[pcm.buffer]);
+ });
+}
+async function localAnalysis(fd,x){
+ const mix=fd.get('mix'),solo=fd.get('solo');
+ if(!mix?.size&&!solo?.size)return setStatus('Selecione ao menos um arquivo autorizado.');
+ if(mix?.size&&solo?.size&&mix.name===solo.name&&mix.size===solo.size&&mix.lastModified===solo.lastModified)return setStatus('Use arquivos distintos para a música e a voz isolada.');
+ const controller=new AbortController();
+ attempt={stop:()=>controller.abort()};busy=true;started=Date.now();
+ const deadline=setTimeout(attempt.stop,120000);
+ clock=setInterval(reportTime,1000);
+ try{
+  setStatus('Processando áudio neste aparelho…');
+  const backing=mix?.size?await decode(mix,false,controller.signal):{};
+  const lead=solo?.size?await decode(solo,true,controller.signal):{};
+  if(controller.signal.aborted)throw Error('Análise local cancelada.');
+  const info=[backing.tonal||'Sem acompanhamento para estimar o tom.',lead.warning||(!solo?.size?'Sem faixa vocal isolada.':'Alturas estimadas a partir da frequência medida no arquivo de voz.')].join(' ');
+  if(!backing.key&&!lead.low){status=info+' Nenhum resultado anterior foi substituído.';return}
+  const a=normalize({...lead,key:backing.key,engine:ENGINE,summary:info,
+   attention:lead.sections?.[0]?.focus||(lead.low?'Confira as extremidades cantando a frase.':'Extensão vocal não identificada.'),
+   limitations:'O tom é uma hipótese harmônica. As notas arredondam frequências estáveis com Lá4 = 440 Hz. Sons curtos, ruído, vibrato, vozes sobrepostas e harmônicos podem ocultar ou deslocar notas. A medição vale apenas para o trecho e a voz fornecidos.'},'audio');
+  const title=bounded((solo?.size?solo:mix).name,150)||'Áudio local';
+  const item=x||{id:'local-'+crypto.randomUUID(),title,date:new Date().toISOString(),songId:prefill?.songId||'',minutes:data.minutes,practice:[],done:[]};
+  if(!x)data.items.unshift(item);
+  const prior=structuredClone(item);
+  archive(item);item.analysis=a;item.done=[];Object.assign(item,progressOf({}));
+  if(!persist()){
+   if(!x)data.items.shift();else Object.assign(item,prior,{versions:prior.versions||[]});
+   throw Error('Sem espaço para o resultado. Exporte seu backup.');
+  }
+  selected=item.id;prefill=null;view='overview';status='Resultado local salvo. O arquivo não foi armazenado nem enviado.';
+ }catch(err){status=err.message||'Não foi possível processar este áudio.'}
+ finally{clearInterval(clock);clearTimeout(deadline);attempt=null;busy=false;if(host?.querySelector('.am'))draw()}
+}
+
 function failureMessage(err){
  const msg=bounded(err.message,250);
  if(err.name==='TimeoutError'||err.name==='AbortError')return 'O tempo de espera terminou. Tente novamente em alguns minutos.';
@@ -944,6 +1070,7 @@ function failureMessage(err){
 async function submit(form){
  let fd=new FormData(form),kind=form.dataset.amForm,x=current();
  if(busy)return;
+ if(kind==='audio')return localAnalysis(fd,x);
  if(kind==='add'){
   const id=videoId(fd.get('link'));
   if(!id){prefill={formOnly:true,link:bounded(fd.get('link'),2048)};setStatus('Cole o link de um vídeo público do YouTube.');return}
@@ -956,7 +1083,7 @@ async function submit(form){
   }else if(songId&&!item.songId)item.songId=songId;
   if(!persist()){setStatus('Não foi possível salvar. Verifique o armazenamento do aparelho.');return}
   prefill=null;selected=id;view='overview';
-  if(item.analysis&&!withoutEvidence(item.analysis)){setStatus('Resultado salvo neste aparelho. Nenhuma nova consulta.');return}
+  if(item.analysis&&!legacy(item.analysis)&&(item.analysis.source!=='gemini'||eligible(item))){setStatus('Resultado salvo neste aparelho. Nenhuma nova consulta.');return}
   return analyze(id);
  }
  if(!x||preview||lab)return;
@@ -975,7 +1102,8 @@ async function submit(form){
  if(kind==='manual'){
  const raw=Object.fromEntries(fd);raw.demands=fd.getAll('demand');for(let k of ['low','high','tessituraLow','tessituraHigh'])if(raw[k]&&midi(raw[k])===null){setStatus('Confira as notas: use cifras com oitava, como C3 ou F#4.');return}
  for(const [lo,hi] of [['low','high'],['tessituraLow','tessituraHigh']])if(Boolean(raw[lo])!==Boolean(raw[hi])||raw[lo]&&midi(raw[lo])>midi(raw[hi])){setStatus('Informe os dois limites em ordem crescente, ou deixe ambos em branco.');return}
- archive(x);x.analysis=normalize(raw,'manual');x.done=[];Object.assign(x,progressOf({}));persist();view='overview';setStatus('Análise manual salva.');return;
+ if(raw.tessituraLow&&raw.low&&(midi(raw.tessituraLow)<midi(raw.low)||midi(raw.tessituraHigh)>midi(raw.high))){setStatus('A tessitura precisa estar dentro da extensão.');return}
+ archive(x);x.analysis=normalize({...raw,engine:ENGINE},'manual');x.done=[];Object.assign(x,progressOf({}));persist();view='overview';setStatus('Análise manual salva.');return;
  }
  if(kind==='practice'){x.practice.unshift({date:new Date().toISOString(),comfort:bounded(fd.get('comfort'),60),notes:bounded(fd.get('notes'),300)});persist();setStatus('Prática registrada.');return}
  if(kind==='ai')return analyze(x.id);
@@ -986,7 +1114,7 @@ function click(cmd){
  if(cmd==='catalog'){stop();if(typeof history!=='undefined'&&history.state?.from===2)back();else go(2);return}
  if(cmd==='reference'){stop();reference();draw();window.scrollTo(0,0);return}
  if(cmd==='prepare'){const id=preview.id;refMode=false;preview=null;selected=null;view='overview';prefill={link:urlFor(id),formOnly:true};setStatus('');window.scrollTo(0,0);return}
- if(cmd==='basic'){const item=current();preview={...item,analysis:null,done:[],practice:[]};view='train';setStatus('');return}
+ if(cmd==='basic'){const item=current();preview={...item,analysis:null,choices:[],applied:false,segment:0,done:[],practice:[]};view='train';setStatus('');return}
  if(cmd==='retry'){analyze(current().id);return}
  if(cmd.startsWith('lab:')){
   stop();const to=cmd.slice(4);
@@ -1097,9 +1225,10 @@ function linked(x,items=[]){
 }
 function saved(id,tab='analysis'){pick(null);selected=id;view=tab}
 function recommended(x,v){
+ if(!eligible(x))return [];
  const prev=profile;profile=v;
  try{return route(x).map(it=>({id:it.id,name:it.name,why:it.why}))}finally{profile=prev}
 }
-return {context:contextState,restore,cancel:()=>attempt?.stop(),pending:()=>busy,launch,saved,linked,recommended,choices:()=>Object.values(library),lesson,drill,videoId,shortcut,returning,finishLogin,render,pick,stop,validate:cleanStore,_test:{videoId,midi,normalize,compatibility,plan,note,targetNotes,score,startFor,exercises,refData}};
+return {eligible,evidence,context:contextState,restore,cancel:()=>attempt?.stop(),pending:()=>busy,launch,saved,linked,recommended,choices:()=>Object.values(library),lesson,drill,videoId,shortcut,returning,finishLogin,render,pick,stop,validate:cleanStore,_test:{videoId,midi,normalize,compatibility,plan,note,targetNotes,score,startFor,exercises,refData}};
 })();
 
