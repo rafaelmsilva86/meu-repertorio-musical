@@ -28,7 +28,7 @@ const field=(n,title,v='',type='text',props='')=>'<label>'+esc(title)+'<input ty
 const sel=(n,title,arr,v)=>'<label>'+esc(title)+'<select name="'+n+'">'+arr.map(x=>'<option '+(v===x?'selected':'')+'>'+esc(x)+'</option>').join('')+'</select></label>'
 const levels=['Não avaliada','Fácil','Moderada','Desafiadora'], eras=['Não informada','Antes de 1960',...'6789012'.split('').map(x=>'Anos '+(x>5?'19':'20')+x+'0')]
 const categories=['Pagode e samba','Forró e piseiro','Arrocha e brega','Sertanejo','MPB e acústico','Rock e pop nacional','Rock e pop internacional','Hits e festa']
-const pages=['Início','Repertório Musical','Modo Karaokê','Meus Favoritos','Minha Voz','Minha Evolução'], symbols=['home','music','mic','heart','logo','stats']
+const pages=['Início','Repertório Musical','Karaokê','Meus Favoritos','Minha Voz','Minha Evolução','Análise Musical','Treinos Vocais'], symbols=['home','music','mic','heart','logo','stats','music','music']
 const key='repertorio.pro.v1',defaults={v:1,theme:'claro',size:0,reduce:false,edits:{},meta:{},deleted:[],logs:[],voice:{},checks:[]}
 let state=structuredClone(defaults),base=[],page=0,selected='',noticeTimer,blocked=false
 try{let data=localStorage.getItem(key);if(data)state=JSON.parse(data)}catch{blocked=true}
@@ -41,27 +41,34 @@ const cleanFilter=()=>({q:'',g:'Todas',sub:'Todas',level:'Todas',era:'Todas',sor
 let f=cleanFilter(),quick=null,lastPanel='',returnSong=false
 const routeKey='repertorio-v2'
 history.scrollRestoration='manual'
-const snapshot=()=>({app:routeKey,page,f,scroll:scrollY,options:!!main.querySelector('details[open]')})
+const snapshot=()=>({app:routeKey,from:history.state?.from,page,f,scroll:scrollY,options:!!main.querySelector('#filters[open]'),stars:!!main.querySelector('#stars[open]'),query:main.querySelector('#favQuery')?.value,context:[6,7].includes(page)?AnalysisMusic.context():null})
 function back(){
  if(history.state?.app===routeKey&&history.state.depth>0)history.back()
  else go(0)
 }
 function go(n,filter={}){
+ if(n===1||n===3){if(n===3)filter={...filter,status:'Favoritas'};n=2}
+ if(AnalysisMusic.pending()){toast('Conclua ou cancele a análise em curso.');return}
  let depth=history.state?.depth||0
  if(n!==page){
   history.replaceState({...snapshot(),depth},'')
-  history.pushState({app:routeKey,depth:depth+1,page:n,f:{...cleanFilter(),...filter}},'')
+  history.pushState({app:routeKey,depth:depth+1,from:page,page:n,f:{...cleanFilter(),...filter}},'')
  }
+ if(n===7)AnalysisMusic.shortcut('#treinos')
  modal.close();page=n;f={...cleanFilter(),...filter};render();window.scrollTo(0,0);main.focus({preventScroll:true})
 }
-window.addEventListener('hashchange',()=>{if(location.hash==='#minha-voz'){history.replaceState(history.state,'',location.pathname);go(4)}else if(AnalysisMusic.shortcut(location.hash)){history.replaceState(history.state,'',location.pathname);go(6)}})
+window.addEventListener('hashchange',()=>{if(location.hash==='#treinos'){history.replaceState(history.state,'',location.pathname);go(7)}else if(location.hash==='#minha-voz'){history.replaceState(history.state,'',location.pathname);go(4)}else if(AnalysisMusic.shortcut(location.hash)){history.replaceState(history.state,'',location.pathname);go(6)}})
 window.addEventListener('popstate',e=>{
  modal.close()
  let route=e.state
  page=route?.app===routeKey?route.page:0
+ if(AnalysisMusic.pending())AnalysisMusic.cancel()
  f={...cleanFilter(),...route?.f}
+ if([1,3].includes(page)){if(page===3)f.status='Favoritas';page=2}
+ if([6,7].includes(page))AnalysisMusic.restore(route.context,page)
  render()
- if(route?.options&&main.querySelector('details'))main.querySelector('details').open=true
+ if(route?.options&&$('#filters'))$('#filters').open=true
+ if(route?.stars&&$('#stars')){$('#stars').open=true;$('#favQuery').value=route.query||'';favorites()}
  window.scrollTo(0,route?.scroll||0);main.focus({preventScroll:true})
 })
 function popup(title,body,panel='other'){
@@ -91,13 +98,13 @@ function render(){
  theme()
  $('header').innerHTML=(page?button('back','Voltar','back','back'):'<div class="brand"><span>'+icon('logo')+'</span><strong>Meu Repertório <br>Musical <em>PRO</em></strong></div>')+
  '<div class="tools">'+(page?button('picker','Escolher música','icon','search'):'')+switchIcon()+button('add','Adicionar música','icon','plus')+button('settings','Preferências e backup','icon','settings')+'</div>'
- $('nav').innerHTML=['Início','Músicas','Karaokê','Favoritos','Voz'].map((t,i)=>'<button data-do="go:'+i+'" '+(page===i?'aria-current="page"':'')+'>'+icon(symbols[i])+t+'</button>').join('')
+ $('nav').innerHTML=[0,2,4,7,5].map(i=>'<button data-do="go:'+i+'" '+((page===6?2:page)===i?'aria-current="page"':'')+'>'+icon(symbols[i])+pages[i]+'</button>').join('')
  if(page!==0){rotation?.cancel();rotation=null}
  if(page===0)home()
  else if(page<=3)catalog()
  else if(page===4)voice()
  else if(page===5)historyView()
- else if(page===6)AnalysisMusic.render(main,state.voice,state.analysis,value=>{state.analysis=value;return save()})
+ else if(page===6||page===7)AnalysisMusic.render(main,state.voice,state.analysis,value=>{state.analysis=value;return save()})
 }
 const search=()=>'<div class="search">'+icon('search')+'<input aria-label="Pesquisar música ou artista" name="q" placeholder="Música ou artista" type="search" value="'+esc(f.q)+'"></div>'
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
@@ -126,10 +133,11 @@ function home(){
  '<button class="turntable" data-do="spin"><span class="vinyl"><span class="label">'+icon('logo')+'</span></span><span class="spinControl"></span></button>'+
  '<div class="stats"><small>Meu catálogo</small><div><em class="count">'+rows.length+'</em> músicas</div><p class="summary"><span>'+favorites+(favorites===1?' favorita':' favoritas')+'</span><span>'+practiced+(practiced===1?' praticada':' praticadas')+'</span></p></div>'+
  '<div class="heroActions">'+button('picker','Escolher música','primary','search')+button('random','Sortear','shuffle','shuffle')+'</div></section>'+
+ (window.Diary?.resume()||'')+
  (last?button('song:'+last.id,'Continuar · '+last.title,'full resume','play'):'')+
- '<div class="shortcuts">'+[2,3,4,5].map(n=>'<button data-do="go:'+n+'" aria-label="'+pages[n]+'"><span>'+icon(symbols[n])+'</span>'+['Karaokê','Favoritos','Minha voz','Evolução'][n-2]+'</button>').join('')+'</div>'+
+ '<div class="shortcuts">'+[2,4,7,5].map(n=>'<button data-do="go:'+n+'" aria-label="'+pages[n]+'"><span>'+icon(symbols[n])+'</span>'+pages[n]+'</button>').join('')+'</div>'+
  button('analysis','Análise Musical','primary full am-entry','logo')+
- '<div class="heading sectionTitle"><h2>Categorias</h2>'+button('go:1','Ver todas','link','right')+'</div>'+
+ '<div class="heading sectionTitle"><h2>Categorias</h2>'+button('go:2','Ver todas','link','right')+'</div>'+
  '<div class="cats">'+[...new Set([...categories,...listOf('g')])].map((g,i)=>'<button data-do="cat:'+esc(g)+'"><canvas width="480" height="230" aria-hidden="true"></canvas><b>'+esc(g)+'</b><span>'+rows.filter(x=>x.g===g).length+' músicas</span>'+icon('right')+'</button>').join('')+'</div>'
  setSpin()
  main.querySelectorAll('.cats canvas').forEach(drawWave)
@@ -176,11 +184,13 @@ modal.addEventListener('input',e=>{
 })
 
 function catalog(){
- main.innerHTML='<h1>'+esc(page===1&&f.g!=='Todas'?f.g:pages[page])+'</h1><p class="note"><em>'+all().length+'</em> músicas no catálogo</p>'+search()+
+ main.innerHTML='<h1>'+esc(page===1&&f.g!=='Todas'?f.g:pages[page])+'</h1><p class="note"><em>'+all().length+'</em> músicas no catálogo</p>'+button('analysis','Análise musical','primary full am-entry','logo')+
+ '<details id="stars"><summary>Meus Favoritos · <span id="favCount"></span></summary><input type="search" id="favQuery" aria-label="Buscar nos favoritos" placeholder="Buscar nos favoritos"><div id="favList"></div></details>'+search()+
  sel('g','Categoria musical',['Todas',...listOf('g')],f.g)+
  '<div class="cols">'+sel('level','Dificuldade',['Todas',...levels],f.level)+sel('era','Época',['Todas',...eras],f.era)+'</div>'+
- '<details '+(f.status!=='Todas'||f.sub!=='Todas'||f.sort!=='Seleção'?'open':'')+'><summary>Subcategoria, prática e ordem</summary>'+sel('sub','Subcategoria',['Todas',...listOf('sub')],f.sub)+sel('status','Mostrar',['Todas','Favoritas','Praticadas','Não praticadas'],f.status)+sel('sort','Ordenar por',['Seleção','Título','Artista','Dificuldade','Prática recente'],f.sort)+'</details>'+
+ '<details id="filters" '+(f.status!=='Todas'||f.sub!=='Todas'||f.sort!=='Seleção'?'open':'')+'><summary>Subcategoria, prática e ordem</summary>'+sel('sub','Subcategoria',['Todas',...listOf('sub')],f.sub)+sel('status','Mostrar',['Todas','Favoritas','Praticadas','Não praticadas'],f.status)+sel('sort','Ordenar por',['Seleção','Título','Artista','Dificuldade','Prática recente'],f.sort)+'</details>'+
  '<div class="heading"><strong id="total" aria-live="polite"></strong>'+button('clear','Limpar filtros')+'</div><div class="actions">'+button('random','Sortear','primary','shuffle')+button('add','Adicionar','','plus')+'</div><div id="tracks"></div>'
+ $('#stars').ontoggle=favorites
  results()
 }
 function filtered(){return matchesFor(f,page)}
@@ -195,7 +205,16 @@ function matchesFor(f,page){
  return arr
 }
 function heart(id){let yes=meta(id).fav;return '<button class="icon" data-do="fav:'+id+'" aria-label="Favorito" aria-pressed="'+!!yes+'">'+icon('heart',yes)+'</button>'}
+function favorites(){
+ if(!$('#stars'))return
+ $('#favCount').textContent=all().filter(x=>meta(x.id).fav).length
+ if(!$('#stars').open)return
+ const list=matchesFor({...cleanFilter(),status:'Favoritas',q:$('#favQuery').value},2)
+ $('#favList').innerHTML=list.map(x=>'<div class="track">'+button('song:'+x.id,x.t+' · '+x.a)+heart(x.id)+'</div><div class="actions">'+button('analyzeFav:'+x.id,'Análise')+'<a href="'+esc(x.links[2].url)+'" target="_blank" rel="noopener noreferrer">Karaokê ↗</a></div>').join('')||'<p>Sem favoritos nesta busca. Use o coração da música.</p>'
+}
 function results(){
+ favorites()
+
  let arr=filtered()
  $('#total').innerHTML='<em>'+arr.length+'</em> resultados'
  $('#tracks').innerHTML=arr.slice(0,f.limit).map((x,i)=>'<div class="track"><button data-do="song:'+x.id+'"><em>'+(i+1)+'.</em><span>'+esc(x.t)+'<small>'+esc(x.a)+'</small><span class="tag">'+esc(x.level)+' · '+esc(x.sub||x.g)+' · '+esc(x.era)+'</span></span></button>'+heart(x.id)+'</div>').join('')+(arr.length>f.limit?button('more','Mostrar mais','full'):arr.length?'':'<p>Nenhuma música nesta seleção. Altere os filtros ou adicione músicas.</p>')
@@ -203,6 +222,7 @@ function results(){
 }
 main.oninput=e=>{
  let el=e.target
+ if(el.id==='favQuery')return favorites()
  if(el.name==='q'&&page===0){go(1,{q:el.value});let s=$('[name=q]');s.focus();s.setSelectionRange(s.value.length,s.value.length);return}
  if(page>0&&page<=3&&el.name in f){f[el.name]=el.value;f.limit=24;results();if(el.name==='g'&&page===1)main.querySelector('h1').textContent=f.g==='Todas'?pages[1]:f.g}
 }
@@ -216,13 +236,14 @@ function song(id){
  let x=get(id);if(!x)return
  if(modal.open&&lastPanel==='picker')quick.scroll=modal.scrollTop
  selected=id
- let m=meta(id),last=state.logs.find(l=>l.id===id)
+ let m=meta(id),last=state.logs.find(l=>l.id===id),an=AnalysisMusic.linked(x,state.analysis?.items)
  popup('Ficha musical','<div class="row"><span class="avatar">'+esc(x.a.split(' ').slice(0,2).map(t=>t[0]).join('').toUpperCase())+'</span><div><h1>'+esc(x.t)+'</h1>'+esc(x.a)+'</div>'+heart(id)+'</div><p class="note">'+esc([x.g,x.sub,x.era,x.year].filter(Boolean).join(' · '))+'</p><p><em>'+esc(x.level)+'</em> · '+(x.level==='Não avaliada'?'sem avaliação':'estimativa geral')+'</p>'+
  (x.composer?'<p class="note">Composição · '+esc(x.composer)+'</p>':'')+
  '<div class="links">'+(page===2?[2,0,1]:[0,1,2]).map(j=>{let l=x.links[j];return '<a target="_blank" rel="noopener noreferrer" class="'+(j===2?'primary':'')+'" href="'+esc(l.url)+'">'+icon(['text','play','mic'][j])+'<span>'+actions[j]+'<small>'+esc(l.status)+'</small></span>'+icon('out')+'</a>'}).join('')+'</div>'+
  '<p>Meu tom · <b>'+esc(m.tone||'A definir')+'</b></p><p class="note">'+(last?'Última prática em '+fmt(last.date)+' · '+esc(last.comfort):'Ainda não praticada')+'</p>'+
  (m.notes?'<p>'+esc(m.notes)+'</p>':'')+
- button('analysisSong','Análise Musical','primary full am-entry','logo')+button('practice','Registrar prática','primary full')+'<div class="actions">'+button('personal','Meu tom e notas')+button('map','Mapa da voz')+'</div>'+
+ button('analysisSong',an?.analysis?'Rever análise':'Análise Musical','primary full am-entry','logo')+
+ (an?.analysis?button('prepSong:'+an.id,'Preparar esta música','full','play'):'')+button('practice','Registrar prática','primary full')+'<div class="actions">'+button('personal','Meu tom e notas')+button('map','Mapa da voz')+'</div>'+
  '<details><summary>Versão e referências</summary><p>'+esc(x.version||'Versão não especificada')+' · Tom da versão: '+esc(x.key||'não informado')+'</p><p>'+esc(x.tags)+'</p><p class="note">Época aproximada. Confira a tonalidade na versão escolhida. Teste um trecho confortável sem imitar o timbre. Interrompa se sentir desconforto.</p>'+
  (x.source?'<a target="_blank" rel="noopener noreferrer" href="'+esc(x.source)+'">Ver fonte do catálogo</a>':'')+x.links.map((l,j)=>'<p class="note">'+actions[j]+' · '+esc(l.status)+' · '+esc(l.date||'sem conferência')+'</p>').join('')+'</details><div class="actions">'+button('edit','Editar')+button('delete','Excluir')+'</div>','song')
 }
@@ -368,17 +389,20 @@ function edit(x={}){
 }
 function localDate(){let d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
 const fmt=s=>s.split('-').reverse().join('/')
-function practice(){
+let correction=-1
+function practice(index=-1){
+ correction=index;const old=state.logs[index];if(old)selected=old.id
  let m=meta(selected)
- popup('Registrar prática','<h3>'+esc(get(selected).t)+'</h3>'+form('practice',field('date','Data',localDate(),'date','required max="'+localDate()+'"')+field('time','Duração em minutos','','number','min="1" max="1440"')+field('tone','Tom que usei',m.tone)+sel('difficulty','Dificuldade percebida',levels)+sel('comfort','Conforto',['Não informado','Confortável','Parcialmente confortável','Desconfortável'])+sel('rating','Minha avaliação',['Sem nota','1','2','3','4','5'])+area('notes','Anotações da prática','')))
+ popup('Registrar prática','<h3>'+esc(old?.title||get(selected).t)+'</h3>'+form('practice',field('date','Data',localDate(),'date','required max="'+localDate()+'"')+field('time','Duração em minutos','','number','min="1" max="1440"')+field('tone','Tom que usei',m.tone)+sel('difficulty','Dificuldade percebida',levels)+sel('comfort','Conforto',['Não informado','Confortável','Parcialmente confortável','Desconfortável'])+sel('rating','Minha avaliação',['Sem nota','1','2','3','4','5'])+area('notes','Anotações da prática','')))
+ if(old)for(const el of modal.querySelectorAll('[name]'))if(Object.hasOwn(old,el.name))el.value=old[el.name]
 }
 function byId(id){return state.logs.find(x=>x.id===id)}
 function historyView(){
  let ids=new Set(state.logs.map(x=>x.id)),current=all(),practiced=current.filter(x=>ids.has(x.id)),bands=new Map()
  for(let x of state.logs)bands.set(x.g,(bands.get(x.g)||0)+1)
- main.innerHTML='<h1>Minha Evolução</h1><div class="card"><h2><em>'+practiced.length+'</em> músicas praticadas</h2><p>'+(current.length-practiced.length)+' ainda não praticadas</p>'+Array.from(bands,([g,n])=>'<p>'+esc(g)+' · <em>'+n+'</em> práticas</p>').join('')+'</div>'+
+ main.innerHTML='<h1>Minha Evolução</h1>'+Diary.dashboard()+'<div class="card"><h2><em>'+practiced.length+'</em> músicas praticadas</h2><p>'+(current.length-practiced.length)+' ainda não praticadas</p>'+Array.from(bands,([g,n])=>'<p>'+esc(g)+' · <em>'+n+'</em> práticas</p>').join('')+'</div>'+
  ['Confortáveis','Com dificuldade registrada'].map((title,i)=>'<details><summary>'+title+'</summary>'+practiced.filter(x=>i?['Moderada','Desafiadora'].includes(byId(x.id).difficulty):byId(x.id).comfort==='Confortável').map(x=>button('song:'+x.id,x.t)).join(' ')+'<small>Com base na prática mais recente.</small></details>').join('')+
- '<h2>Histórico · '+state.logs.length+'</h2>'+state.logs.map(l=>'<div class="card"><small>'+fmt(l.date)+' · '+esc(l.g)+'</small><b>'+esc(l.title)+'</b><p>'+esc(l.artist)+'</p>'+esc([l.time&&l.time+' min',l.tone&&'Tom '+l.tone,l.difficulty,l.comfort,'Avaliação '+l.rating,l.condition].filter(Boolean).join(' · '))+'<p>'+esc(l.notes)+'</p>'+(get(l.id)?button('song:'+l.id,'Abrir ficha'):'')+'</div>').join('')+button('go:0','Voltar ao início')
+ '<h2>Karaokê · '+state.logs.length+'</h2>'+state.logs.map((l,i)=>'<div class="card"><small>'+fmt(l.date)+' · '+esc(l.g)+'</small><b>'+esc(l.title)+'</b><p>'+esc(l.artist)+'</p>'+esc([l.time&&l.time+' min',l.tone&&'Tom '+l.tone,l.difficulty,l.comfort,'Avaliação '+l.rating,l.condition].filter(Boolean).join(' · '))+'<p>'+esc(l.notes)+'</p>'+(get(l.id)?button('song:'+l.id,'Abrir ficha'):'')+button('correct:'+i,'Corrigir')+'</div>').join('')+button('go:0','Voltar ao início')
 }
 const notes=['Dó','Dó♯/Ré♭','Ré','Ré♯/Mi♭','Mi','Fá','Fá♯/Sol♭','Sol','Sol♯/Lá♭','Lá','Lá♯/Si♭','Si'],letters=['C','C♯/D♭','D','D♯/E♭','E','F','F♯/G♭','G','G♯/A♭','A','A♯/B♭','B']
 const note=n=>letters[n%12]+(Math.floor(n/12)-1),hz=n=>440*2**((n-69)/12)
@@ -387,7 +411,7 @@ const warning='<p>Descanse a voz. Evite insistir no canto com rouquidão ou desc
 function voice(){
  selected=''
  let v=state.voice
- main.innerHTML='<h1>Minha Voz</h1>'+Rotina.dashboard()+button('analysis','Análise Musical','primary full am-entry','logo')+'<a class="full am-entry" href="#treinos">Treinos vocais</a><div class="card">'+button('map','Mapeamento Visual da Voz','primary full','logo')+'<p>Extensão medida · '+esc([v.min,v.max].filter(Boolean).join(' a ')||'A medir')+'</p><p>Tessitura confortável · '+esc([v.low,v.high].filter(Boolean).join(' a ')||'A medir')+'</p>'+button('voiceEdit','Registrar minhas notas','full')+'<p>'+esc(v.notes)+'</p></div><div class="card"><h2>Como está sua voz?</h2>'+conditions.map((s,i)=>button('check:'+i,s,'full')).join('')+'<p class="note">Registro opcional. Sem diagnóstico clínico.</p>'+state.checks.slice(0,7).map((v,i)=>'<small>'+fmt(v.date)+' · '+esc(v.text)+'</small>'+(!i&&v.text!==conditions[0]?warning:'')).join('')+'</div>'+button('go:5','Minha Evolução','full','stats')
+ main.innerHTML='<h1>Minha Voz</h1>'+Rotina.dashboard()+button('analysis','Análise Musical','primary full am-entry','logo')+'<div class="card">'+button('map','Mapeamento Visual da Voz','primary full','logo')+'<p>Extensão medida · '+esc([v.min,v.max].filter(Boolean).join(' a ')||'A medir')+'</p><p>Tessitura confortável · '+esc([v.low,v.high].filter(Boolean).join(' a ')||'A medir')+'</p>'+button('voiceEdit','Registrar minhas notas','full')+'<p>'+esc(v.notes)+'</p></div><div class="card"><h2>Como está sua voz?</h2>'+conditions.map((s,i)=>button('check:'+i,s,'full')).join('')+'<p class="note">Registro opcional. Sem diagnóstico clínico.</p>'+state.checks.slice(0,7).map((v,i)=>'<small>'+fmt(v.date)+' · '+esc(v.text)+'</small>'+(!i&&v.text!==conditions[0]?warning:'')).join('')+'</div>'
 }
 const numberNote=s=>{let n=/^([A-G])([#♯b♭]?)([0-8])$/.exec(s||'');return n?(+n[3]+1)*12+'C D EF G A B'.indexOf(n[1])+('♯#'.includes(n[2])&&n[2]?1:n[2]?-1:0):NaN}
 function voiceEdit(){let v=state.voice
@@ -471,6 +495,7 @@ function validate(s){
  if(!validId(k)||k!==x.id||!x.a.trim()||!x.t.trim()||!x.g.trim()||!levels.includes(x.level)||!eras.includes(x.era)||!Array.isArray(x.links)||x.links.length!==3||x.links.some(l=>!external(l.url)||typeof l.status!=='string')||(x.source&&!external(x.source))||typeof x.sub!=='string')throw Error()
  }
  if(new Set(s.deleted).size!==s.deleted.length||!s.deleted.every(validId)||!Object.keys(s.meta).every(validId)||!Object.values(s.meta).every(v=>v&&typeof v==='object'&&(!v.pitches||typeof v.pitches==='string')))throw Error()
+ if(s.activities!==undefined)Diary.validate(s.activities)
  if(s.vocalPlan)s.vocalPlan=Rotina.validate(s.vocalPlan)
  if(s.analysis!==undefined)s.analysis=AnalysisMusic.validate(s.analysis)
  if(!s.logs.every(l=>validId(l.id)&&strings(l)&&/^\d{4}-\d{2}-\d{2}$/.test(l.date))||!s.checks.every(c=>conditions.includes(c.text)&&typeof c.date==='string'))throw Error()
@@ -495,6 +520,7 @@ modal.onsubmit=e=>{
  e.preventDefault()
  let d=Object.fromEntries([...new FormData(e.target)].map(([k,v])=>[k,v.trim()])),kind=e.target.dataset.kind
  let id=selected,m=meta(id)
+ if(kind==='diary')return Diary.submit(d)
  if(kind==='profile'||kind==='plan')return Rotina.submit(kind,d)
  if(kind==='import')return saveImport(e.target,d)
  if(kind==='settings'){
@@ -518,9 +544,11 @@ modal.onsubmit=e=>{
  state.meta[id]={...m,...d}
  }else if(kind==='practice'){
  let x=get(id)
- state.logs.unshift({...d,id,title:x.t,artist:x.a,g:x.g,condition:state.checks.find(c=>c.date===d.date)?.text||''})
+ let condition=state.checks.find(c=>c.date===d.date)?.text||''
+ if(correction>=0){let row=state.logs[correction];condition=row.date===d.date?row.condition||'':condition;Object.assign(row,d,{condition});correction=-1}
+ else state.logs.unshift({...d,id,title:x.t,artist:x.a,g:x.g,condition})
  state.logs.sort((a,b)=>b.date.localeCompare(a.date))
- if(d.tone&&d.comfort==='Confortável')state.meta[id]={...m,tone:d.tone}
+ if(x&&d.tone&&d.comfort==='Confortável')state.meta[id]={...m,tone:d.tone}
  }else if(kind==='voice'){
  let a=['min','max','low','high'].map(k=>numberNote(d[k]))
  if(['min','max','low','high'].some((k,i)=>d[k]&&isNaN(a[i]))||a[0]>a[1]||a[2]>a[3]||a[2]<a[0]||a[3]>a[1]||a[3]<a[0]||a[2]>a[1])return alert('Confira as notas e os limites da extensão e do conforto.')
@@ -553,7 +581,7 @@ document.addEventListener('click',e=>{
  case 'pickRandom':{
   const a=matchesFor(quick,1);if(a.length)song(a[Math.floor(Math.random()*a.length)].id)
   break}
- case 'go':go(+arg);break
+ case 'go':if(+arg!==page||page===7)go(+arg);break
  case 'cat':go(1,{g:arg});break
  case 'settings':settings();break
  case 'add':quickAdd();break
@@ -562,14 +590,17 @@ document.addEventListener('click',e=>{
  case 'close':modal.close();break
  case 'song':song(arg);break
  case 'analysis':AnalysisMusic.pick(null);go(6);break
- case 'analysisSong':{const x=get(selected);if(x){AnalysisMusic.pick(x);go(6)}break}
- case 'clear':f=cleanFilter();catalog();window.scrollTo(0,0);break
+ case 'prepSong':AnalysisMusic.saved(arg,'train');go(6);break
+ case 'analyzeFav':case 'analysisSong':{const x=get(arg||selected);if(x){AnalysisMusic.pick(x);go(6)}break}
+ case 'clear':f=cleanFilter();{let open=$('#stars').open,q=$('#favQuery').value;catalog();$('#stars').open=open;$('#favQuery').value=q;favorites()} window.scrollTo(0,0);break
  case 'more':f.limit+=24;results();break
  case 'random':{
  let a=page===0?all():filtered();if(a.length>1)a=a.filter(x=>x.id!==selected)
  if(a.length)song(a[Math.floor(Math.random()*a.length)].id);else toast('Nenhuma música nesta seleção.')
  break}
  case 'fav':state.meta[arg]={...meta(arg),fav:!meta(arg).fav};save();if(page===0)home();else if(page<=3)results();if(modal.open&&lastPanel==='song')song(arg);break
+ case 'correct':practice(+arg);break
+ case 'diary':Diary.action(arg);break
  case 'practice':practice();break
  case 'personal':popup('Meu tom e notas',form('personal',field('tone','Tom confortável',meta(selected).tone)+field('pitches','Minhas notas no teclado, como F3 G3',meta(selected).pitches)+area('notes','Observações',meta(selected).notes)));break
  case 'delete':if(confirm('Excluir esta música do catálogo? As práticas serão mantidas no histórico.')){state.deleted.push(selected);save();modal.close();render()}break
@@ -592,12 +623,15 @@ async function boot(){
  if(!base.length)throw Error()
  try{validate(state)}catch{state=structuredClone(defaults);blocked=true}
  render();if(blocked)alert('Armazenamento indisponível ou inválido. Use um backup válido para restaurar.')
- if(!AnalysisMusic.returning&&location.hash==='#minha-voz'){history.replaceState(null,'',location.pathname);go(4)}else if(AnalysisMusic.returning||AnalysisMusic.shortcut(location.hash)){
+ if(!AnalysisMusic.returning&&location.hash==='#treinos'){history.replaceState(null,'',location.pathname);go(7)}else if(!AnalysisMusic.returning&&location.hash==='#minha-voz'){history.replaceState(null,'',location.pathname);go(4)}else if(AnalysisMusic.returning||AnalysisMusic.shortcut(location.hash)){
   if(location.hash)history.replaceState(null,'',location.pathname)
   go(6)
   if(AnalysisMusic.returning)AnalysisMusic.finishLogin()
  }
  if('serviceWorker' in navigator){
+  if(navigator.serviceWorker.controller)navigator.serviceWorker.addEventListener('controllerchange',()=>{
+   toast('Atualização pronta. Reabra o aplicativo para usar a nova versão.')
+  },{once:true})
   navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>toast('Cache offline indisponível.'))
  }
  }catch{main.innerHTML='<p>Não foi possível abrir o catálogo. Confira a conexão e recarregue a página.</p>'}
