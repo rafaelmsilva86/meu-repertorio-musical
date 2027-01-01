@@ -55,8 +55,8 @@ window.Diary=(()=>{
   if(state.checks[0]?.date===localDate()&&state.checks[0].text!==conditions[0]||done.some(r=>r.date===localDate()&&r.rating==='Desconforto'))return warning;
   const hard=done.filter(x=>x.rating==='Difícil'||x.heard>=5&&x.heard-x.good>=2);
   const repeated=hard.find(x=>hard.some(y=>x.exercise===y.exercise&&x.date!==y.date));
-  const issue=repeated||hard[0],song=items().find(x=>x.analysis?.demands?.length);
-  const focus=song?.analysis.demands[0];
+  const issue=repeated||hard[0],song=items().find(x=>AnalysisMusic.evidence(x)?.demands?.length);
+  const focus=song&&AnalysisMusic.evidence(song).demands[0];
   const rough=state.logs.find(r=>['Moderada','Desafiadora'].includes(r.difficulty));
   if(!issue&&rough&&!focus)return '<p>Você marcou dificuldade em '+esc(rough.title)+'. Confira os limites da música antes de ajustar o tom. Experimente a mesma frase e compare o conforto.</p>'+(get(rough.id)?button('song:'+rough.id,'Abrir ficha'):button('analysis','Analisar música'));
   const id=issue?.exercise||focus;
@@ -86,7 +86,7 @@ window.Diary=(()=>{
    '<details><summary>Minha voz e avaliações</summary><p>'+esc([v.type,v.low&&v.high?v.low+' a '+v.high:'Faixa a mapear'].filter(Boolean).join(' · '))+'</p>'+button('go:4','Ver mapa e plano')+
    Object.entries(state.vocalPlan?.log||{}).map(([d,x])=>'<p>'+fmt(d)+' · '+esc(x.focus)+' · '+x.index+' de '+x.items.length+' guias'+(x.heard?' · '+x.good+' de '+x.heard+' perto do alvo':'')+'</p>').join('')+
    state.checks.map((c,i)=>'<p>'+esc(fmt(c.date))+' · '+esc(c.text)+actionButton('check:'+i,'Corrigir')+'</p>').join('')+'</details>'+
-   '<details><summary>Análises e preparações · '+a.length+'</summary>'+a.map(x=>'<article class="card"><b>'+esc(x.title)+'</b><p>'+(x.analysis?'Recomendadas · '+AnalysisMusic.recommended(x,v).map(it=>esc(it.name)).join(', '):'Sem análise')+'</p><small>Etapas marcadas · '+x.done.map(id=>esc(AnalysisMusic.drill(id)?.name)).join(', ')+(x.applied?' · Frase praticada':'')+'</small>'+
+   '<details><summary>Análises e preparações · '+a.length+'</summary>'+a.map(x=>'<article class="card"><b>'+esc(x.title)+'</b><p>'+(AnalysisMusic.eligible(x)?'Recomendadas · '+AnalysisMusic.recommended(x,v).map(it=>esc(it.name)).join(', '):'Sem recomendação validada')+'</p><small>Etapas marcadas · '+x.done.map(id=>esc(AnalysisMusic.drill(id)?.name)).join(', ')+(x.applied?' · Frase praticada':'')+'</small>'+
    x.practice.map((p,i)=>'<p>'+esc(fmt(dateOf(p)))+' · '+esc(p.comfort)+' · '+esc(p.notes)+actionButton('review:'+x.id+':'+i,'Corrigir')+'</p>').join('')+actionButton('song:'+x.id,'Rever com o perfil atual')+'</article>').join('')+button('analysis','Análise musical')+'</details>'+
    '<h2>Diário de treinos</h2>'+(logs.slice(0,limit).map(rowView).join('')||'<p>Sem treinos registrados neste aparelho.</p>')+(logs.length>limit?actionButton('more','Ver mais'):'')+'</section>';
  }
