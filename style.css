@@ -393,3 +393,13 @@ main:has(.am.detail){padding:0 15px calc(22px + env(safe-area-inset-bottom))}
 .am.detail .switch input{border:1px solid var(--edge)}
 .am.detail .v-intro small,.am.detail .v-player .guide{line-height:1.38}
 @media(max-width:400px){.am.detail .v-tuner{padding:6px 9px}.am.detail .v-player .units{margin-top:9px}.am.detail .transport{margin:6px auto}.am.detail .v-tuner small{font-size:.73rem}}
+/* Exercícios opcionais e aplicação no trecho */
+.am.detail .options{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:10px 0}
+.am.detail .options button{flex:1 0 auto;min-height:44px}
+.am.detail .v-ex details+details{margin-top:10px}
+.am.detail .v-ex .full,.am.detail .v-info .v-ex{margin-top:10px}
+.am.detail .v-ex ol{padding-left:1.4em;line-height:1.55}
+.am.detail .v-ex li+li{margin-top:10px}
+.am.detail .v-ex h3,.am.detail .intro p{overflow-wrap:anywhere}
+.am.detail .v-ex summary{min-height:36px;cursor:pointer}
+.am.detail .v-ex a.full, a.am-entry{display:flex;justify-content:center;align-items:center;min-height:46px;text-align:center;border:1px solid var(--line);color:var(--accent);border-radius:16px}
