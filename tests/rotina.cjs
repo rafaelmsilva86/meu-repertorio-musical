@@ -12,15 +12,77 @@ const {test:t,Rotina:r,AnalysisMusic:a}=env
 t.setup()
 const run=s=>vm.runInContext(s,env)
 t.voice();assert.match(box.innerHTML,/Mapear minha região/)
-const scan=r.capture()
-for(now=0;now<25000;now+=140){
- const n=now<15000?[50,52,55,52][Math.floor(now/1000)%4]:now<20000?45:60
- scan(440*2**((n-69)/12))
+const hz=n=>440*2**((n-69)/12)
+const synth=(n,volume,rate=48000,ratio=0)=>Float32Array.from({length:4096},(_,i)=>{
+ const angle=hz(n)*2*Math.PI*i/rate
+ return volume*(Math.sin(angle)+ratio*Math.sin(2*angle))
+})
+for(const rate of [44100,48000]){
+ for(const n of [40,45,52,60,67,73,84]){
+  const tone=synth(n,.008,rate)
+  assert.equal(env.frequency(tone,rate),0)
+  assert.ok(Math.abs(env.frequency(tone,rate,undefined,true)-hz(n))<.3)
+  assert.ok(Math.abs(env.frequency(synth(n,.04,rate,4),rate,undefined,true)-hz(n))<.3)
+ }
+ let seed=41
+ const noise=Float32Array.from({length:4096},()=>((seed=seed*16807%2147483647)/2147483647-.5)*.2)
+ assert.equal(env.frequency(noise,rate,undefined,true),0)
 }
-assert.ok(scan(0));assert.match(box.innerHTML,/Confirme seu mapa/)
+const hold=(n,drift=0)=>{
+ const scan=r.capture()
+ for(let i=0;i<28;i++){
+  now+=80
+  const samples=synth(n+drift*Math.sin(i*2.7),.008)
+  if(scan(env.frequency(samples,48000,undefined,true),env.signalLevel(samples)))return i
+ }
+ assert.fail('Nota não confirmada')
+}
+r.action('measure')
+let scan=r.capture()
+now+=19000
+assert.equal(scan(0),false)
+assert.equal(box.value,0)
+now+=1100;assert.ok(scan(0));assert.match(box.innerHTML,/Sinal muito baixo/)
+assert.ok(hold(52,.35)>=18);assert.match(box.innerHTML,/Á grave/)
+hold(57);assert.match(box.innerHTML,/abaixo/);assert.match(box.innerHTML,/Mi3/)
+scan=r.capture()
+for(let i=0;i<13;i++){now+=80;assert.equal(scan(hz(45)),false)}
+now+=700;assert.equal(scan(0),false)
+for(let i=0;i<11;i++){now+=80;assert.equal(scan(hz(45)),false)}
+hold(45);assert.match(box.innerHTML,/Á agudo/)
+hold(48);assert.match(box.innerHTML,/acima/);assert.match(box.innerHTML,/Lá2/)
+scan=r.capture()
+for(let i=0;i<40;i++){
+ now+=80
+ if(scan(i===9?0:i===13?hz(72):hz(60)))break
+}
+assert.match(box.innerHTML,/Três notas captadas/)
+r.action('again1');hold(46);assert.match(box.innerHTML,/Lá♯2/);assert.match(box.innerHTML,/Dó4/)
+r.action('finish')
+assert.match(box.innerHTML,/Notas sustentadas/)
+assert.doesNotMatch(box.innerHTML,/Região mais usada|Referência possível/)
+r.submit('profile',{person:'Teste',type:'Barítono',low:'A#2',high:'C4'})
+assert.match(r.dashboard(),/Nota natural do teste/)
+assert.doesNotMatch(r.dashboard(),/undefined|NaN|Região mais usada/)
+run('validate(JSON.parse(persisted))')
+r.action('measure');hold(52);hold(45);hold(60);r.action('phrase')
+scan=r.capture()
+for(let i=0;i<80;i++){
+ now+=80
+ if(scan(hz(52)))break
+}
+assert.match(box.innerHTML,/notas variadas/)
+scan=r.capture()
+for(let i=0;i<80;i++){
+ now+=80
+ if(scan(hz([50,52,55,52][Math.floor(i/8)%4])))break
+}
+assert.match(box.innerHTML,/Confirme seu mapa/)
+assert.match(box.innerHTML,/Região mais usada/)
 assert.match(box.innerHTML,/Barítono/)
-assert.equal(r.summary([[],[],[]]),null)
-assert.equal(r.summary([Array(30).fill(54),Array(10).fill(45),Array(10).fill(60)]),null)
+assert.equal(r.summary([52,55,60]),null)
+assert.equal(r.summary([52,45,60],Array(30).fill(54)),null)
+console.log('OK · sinais fracos, harmônicos, ruído, silêncio, falhas breves, pausas, direção, repetição isolada e frase opcional')
 r.submit('profile',{person:'<teste>',type:'Barítono',low:'A2',high:'C4'})
 assert.match(box.innerHTML,/Quantos dias/)
 r.submit('plan',{days:'3',minutes:'5',focus:'Automático'})
@@ -73,3 +135,44 @@ assert.ok(!r.status(interrupted,r.dates(p)[1]).due)
 run("state.checks.unshift({date:localDate(),text:conditions[2]})")
 assert.match(r.dashboard(),/Descanse/)
 console.log('OK · mapa, silêncio, perfil, progresso, retomada, pausa e '+total+' combinações de sessões')
+
+// Exercita a integração real de listen() com microfone e relógio simulados.
+;(async()=>{
+ run('state.checks=[]')
+ let next,stops=0,signal,denied=false
+ const nodes={}
+ const get=k=>nodes[k]??={textContent:'',value:0,focus(){}}
+ box.querySelector=get
+ env.setTimeout=fn=>(next=fn,1)
+ env.clearTimeout=()=>{next=null}
+ env.AudioContext=class {
+  sampleRate=48000
+  async resume(){}
+  async close(){}
+  createAnalyser(){return {getFloatTimeDomainData:a=>a.set(signal)}}
+  createMediaStreamSource(){return {connect(){}}}
+ }
+ env.navigator={mediaDevices:{async getUserMedia(options){
+  assert.equal(options.audio.echoCancellation.ideal,false)
+  if(denied)throw {name:'NotAllowedError'}
+  return {getTracks:()=>[{stop(){stops++}}]}
+ }}}
+ r.action('measure')
+ denied=true
+ await r.action('record')
+ assert.match(get('#readout').textContent,/Permissão negada/)
+ denied=false
+ r.action('pause')
+ for(const n of [52,45,60]){
+  signal=synth(n,.008)
+  await r.action('record')
+  for(let k=0;k<26&&next;k++){now+=80;next()}
+  assert.ok(get('#vp-level').value>0)
+  assert.equal(next,null)
+ }
+ assert.equal(stops,3)
+ assert.match(box.innerHTML,/Três notas captadas/)
+ r.action('finish')
+ assert.match(box.innerHTML,/Notas sustentadas/)
+ console.log('OK · permissão negada, nova tentativa e liberação do microfone nas três etapas')
+})().catch(e=>{console.error(e);process.exitCode=1})
