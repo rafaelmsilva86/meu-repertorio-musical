@@ -352,7 +352,7 @@ window.Rotina=(()=>{
   }
   if(!save())return
   const item=x.items[x.index]
-  if(!AnalysisMusic.lesson(main,v,{...item,round:x.round,center:clamp(x.center,b.lo,b.hi),
+  if(!AnalysisMusic.lesson(main,v,{...item,group:'daily-'+p.start+'-'+due,round:x.round,center:clamp(x.center,b.lo,b.hi),
    label:'Lição '+(x.index+1)+' de '+x.items.length+' · '+x.focus+(item.echo?' · Ouça e repita':''),
    checkpoint(r){if(x.round!==r){x.round=r;save()}},
    exit(){go(4)},
