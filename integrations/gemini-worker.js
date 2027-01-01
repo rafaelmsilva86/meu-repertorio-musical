@@ -76,6 +76,7 @@ export default {async fetch(req,env){
  const raw=await res.json(),out=outputText(raw);
  let parsed;try{parsed=JSON.parse(out)}catch{return respond(502,{error:'A IA não retornou uma análise estruturada.'},origin)}
  if(!parsed||FIELDS.some(k=>typeof parsed[k]!=='string')||!Array.isArray(parsed.demands))return respond(502,{error:'Dados de análise incompletos.'},origin);
+ /** @type {Record<string, string | unknown[]>} */
  const analysis={...Object.fromEntries(FIELDS.map(k=>[k,parsed[k].slice(0,k==='summary'?900:500)])),demands:[...new Set(parsed.demands.filter(k=>DEMANDS.includes(k)))]};
  analysis.artist=typeof parsed.artist==='string'?parsed.artist.trim().slice(0,100):'';
  const pitch=v=>typeof v==='string'&&/^[A-G][#b]?[0-8]$/.test(v);
@@ -83,7 +84,7 @@ export default {async fetch(req,env){
  analysis.distribution=singing&&Array.isArray(parsed.distribution)?parsed.distribution.filter(d=>d&&pitch(d.pitch)&&Number.isInteger(d.weight)&&d.weight>=1&&d.weight<=5).slice(0,10).map(({pitch,weight})=>({pitch,weight})):[];
  analysis.center=singing&&pitch(parsed.center)?parsed.center:'';
  analysis.sections=singing&&Array.isArray(parsed.sections)?parsed.sections.filter(d=>d&&Number.isInteger(d.start)&&Number.isInteger(d.end)&&d.start>=0&&d.start<d.end&&d.end<=86400&&typeof d.focus==='string'&&d.focus.trim()).slice(0,3).map(({start,end,focus})=>({start,end,focus:focus.trim().slice(0,240)})):[];
- if(!['key','low','high','attention'].some(k=>analysis[k].trim())&&!analysis.demands.length)return respond(422,{error:'A IA não conseguiu determinar as exigências do vídeo. Faça análise manual ou tente outro vídeo autorizado.'},origin);
+ if(!['key','low','high','attention'].some(k=>parsed[k].trim())&&!analysis.demands.length)return respond(422,{error:'A IA não conseguiu determinar as exigências do vídeo. Faça análise manual ou tente outro vídeo autorizado.'},origin);
  return respond(200,{analysis,model,title:await videoTitle(body.videoId)},origin);
  }catch{return respond(502,{error:'Não foi possível conectar ao Gemini.'},origin)}
 }};
