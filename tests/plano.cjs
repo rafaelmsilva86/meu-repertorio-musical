@@ -52,7 +52,15 @@ async function tick(seconds){
  stored.analysis.sections.forEach((s,i)=>s.cue=['agility','projection','dynamics'][i]);
  restore(stored);
  assert.equal(t.current().analysis.low,'');assert.equal(t.current().analysis.high,'');
+ assert.equal(app.evidence(t.current()),null);assert.equal(app.recommended(t.current(),{}).length,0);
+ assert.match(host.innerHTML,/Conferir trechos/);
+ await click('tab:analysis');await click('verify:2');assert.equal(app.eligible(t.current()),false);
+ await click('verify:0');assert.equal(app.evidence(t.current()).demands.join(),'agility');
+ await click('verify:0');assert.equal(app.eligible(t.current()),false);
+ await click('verify:0');await click('verify:1');
  assert.equal(app.evidence(t.current()).demands.join(),'agility,projection');
+ stored.analysis.sections.forEach(s=>s.verified=true);
+ restore(stored);
  assert.match(host.innerHTML,/t=36s/);
  assert.doesNotMatch(host.innerHTML,/3:33|t=213s|Outro/);
  assert.equal(ids(t.current()),'soft,flow,rhythm,turn,transfer');
