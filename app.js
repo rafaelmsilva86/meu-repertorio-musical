@@ -415,7 +415,7 @@ function voice(){
 }
 const numberNote=s=>{let n=/^([A-G])([#♯b♭]?)([0-8])$/.exec(s||'');return n?(+n[3]+1)*12+'C D EF G A B'.indexOf(n[1])+('♯#'.includes(n[2])&&n[2]?1:n[2]?-1:0):NaN}
 function voiceEdit(){let v=state.voice
- popup('Minhas medidas','<p class="note">Use cifra e oitava, como C3 ou F#4. Deixe em branco o que ainda não mediu.</p>'+form('voice',Object.entries({min:'Nota mais grave medida',max:'Nota mais aguda medida',low:'Grave confortável',high:'Agudo confortável'}).map(([k,t])=>field(k,t,v[k])).join('')+area('notes','Resultados e observações',v.notes)))}
+ popup('Minhas medidas','<p class="note">Use cifra e oitava, como C3 ou F#4. Deixe em branco o que ainda não mediu.</p>'+form('voice',Object.entries({min:'Nota mais grave medida',max:'Nota mais aguda medida',low:'Grave confortável',high:'Agudo confortável',passage:'Passagem vocal conhecida (opcional)'}).map(([k,t])=>field(k,t,v[k])).join('')+area('notes','Resultados e observações',v.notes)))}
 let octave=3,refNote=null,stream,ctx,timer,session=0
 function stopMic(){
  session++;clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());stream=null
@@ -495,6 +495,8 @@ function validate(s){
  if(!validId(k)||k!==x.id||!x.a.trim()||!x.t.trim()||!x.g.trim()||!levels.includes(x.level)||!eras.includes(x.era)||!Array.isArray(x.links)||x.links.length!==3||x.links.some(l=>!external(l.url)||typeof l.status!=='string')||(x.source&&!external(x.source))||typeof x.sub!=='string')throw Error()
  }
  if(new Set(s.deleted).size!==s.deleted.length||!s.deleted.every(validId)||!Object.keys(s.meta).every(validId)||!Object.values(s.meta).every(v=>v&&typeof v==='object'&&(!v.pitches||typeof v.pitches==='string')))throw Error()
+ if(s.voiceMaps!==undefined&&(!Array.isArray(s.voiceMaps)||s.voiceMaps.some(x=>!x||!strings(x))))throw Error()
+ if(s.studyStars!==undefined&&(!Array.isArray(s.studyStars)||s.studyStars.some(k=>typeof k!=='string')))throw Error()
  if(s.activities!==undefined)Diary.validate(s.activities)
  if(s.vocalPlan)s.vocalPlan=Rotina.validate(s.vocalPlan)
  if(s.analysis!==undefined)s.analysis=AnalysisMusic.validate(s.analysis)
@@ -551,7 +553,8 @@ modal.onsubmit=e=>{
  if(x&&d.tone&&d.comfort==='Confortável')state.meta[id]={...m,tone:d.tone}
  }else if(kind==='voice'){
  let a=['min','max','low','high'].map(k=>numberNote(d[k]))
- if(['min','max','low','high'].some((k,i)=>d[k]&&isNaN(a[i]))||a[0]>a[1]||a[2]>a[3]||a[2]<a[0]||a[3]>a[1]||a[3]<a[0]||a[2]>a[1])return alert('Confira as notas e os limites da extensão e do conforto.')
+ if(d.passage&&isNaN(numberNote(d.passage))||['min','max','low','high'].some((k,i)=>d[k]&&isNaN(a[i]))||a[0]>a[1]||a[2]>a[3]||a[2]<a[0]||a[3]>a[1]||a[3]<a[0]||a[2]>a[1])return alert('Confira as notas e os limites da extensão e do conforto.')
+ if((d.low!==state.voice.low||d.high!==state.voice.high)&&d.low&&d.high)(state.voiceMaps??=[]).unshift({date:localDate(),low:d.low,high:d.high,source:'Notas informadas'})
  state.voice={...state.voice,...d}
  }
  save();render()
