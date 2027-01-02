@@ -46,3 +46,10 @@ for(const [r,m,key] of [[48,false,'C major'],[54,true,'F# minor'],[55,false,'G m
 const change=Float32Array.from([...chords(48,false),...chords(54,true)])
 assert.equal(asMix(change).key,'')
 console.log('OK · misturas, duas vozes sintéticas, silêncio, ambiguidade e repetição')
+
+// Uma pequena oscilação na fronteira de arredondamento não forma um intervalo.
+const drift=Float32Array.from({length:sr*5},(_,i)=>.24*Math.sin(2*Math.PI*hz(i<sr*2.5?60.4:60.6)*i/sr))
+assert.equal(dsp.voice(drift).stats.intervals,0)
+assert.equal(dsp.voice(drift).stats.enough,false)
+assert.equal(dsp.voice(vowel([51,52,53,54],1.4)).stats.intervals,3)
+console.log('OK · oscilação curta entre notas arredondadas e semitons distintos')

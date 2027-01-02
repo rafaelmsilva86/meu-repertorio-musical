@@ -24,10 +24,10 @@ function videoId(value){
 }
 const urlFor=id=>'https://www.youtube.com/watch?v='+id;
 const bounded=(v,n=300)=>typeof v==='string'?v.trim().slice(0,n):'';
-const ENGINE='18.1', VIDEO_PROTOCOL='18.0';
-const supported=engine=>engine==='18.0'||engine===ENGINE;
+const ENGINE='18.2', VIDEO_PROTOCOL='18.0';
+const supported=engine=>engine==='18.0'||engine==='18.1'||engine===ENGINE;
 const localItem=x=>x?.id?.startsWith('local-');
-const legacy=a=>a?.source==='gemini'&&!supported(a.engine);
+const legacy=a=>a?.source==='gemini'&&!supported(a.engine)||a?.source==='audio'&&a.engine!==ENGINE;
 const version=a=>!a?'Sem análise':a.source==='reference'?'Referência enviada':(supported(a.engine)?'Motor '+a.engine:'Versão anterior não validada')+' · '+({manual:'Dados informados',audio:'Áudio local',gemini:'Estimativa por link'}[a.source]||'Origem desconhecida');
 const spanOf=a=>midi(a?.low)!==null&&midi(a?.high)!==null?midi(a.high)-midi(a.low):null;
 function normalize(raw,source){
@@ -71,7 +71,7 @@ function measurements(a){
  if(a?.source!=='audio'||!a.stats)return '';
  const s=a.stats;
  return '<div class="v-info"><h3>Voz isolada</h3><p>'+s.voiced+' s de som estável analisado. Extensão de '+s.span+' semitons. A tessitura cobre os 80% centrais do tempo detectado.</p>'+
- '<p>'+s.intervals+' mudanças de nota próximas no tempo. '+s.jumps+' saltos de pelo menos 5 semitons.'+(s.intervals?' Maior intervalo de '+s.largest+' semitons.':'')+'</p>'+
+ '<p>'+s.intervals+' mudanças de altura estimadas em trechos próximos. '+s.jumps+' saltos de pelo menos 5 semitons.'+(s.intervals?' Maior intervalo de '+s.largest+' semitons.':'')+'</p>'+
  (s.sizes?'<small>Intervalos em semitons × ocorrências · '+e(s.sizes)+'</small>':'')+
  '<p>'+s.held+' sustentações de pelo menos 1,2 s. Maior duração contínua estimada de '+s.longest+' s.</p>'+
  (!s.enough?'<small>Amostra curta ou pouco variada para orientar o tom. Grave uma frase mais longa.</small>':'')+'</div>';
@@ -88,7 +88,7 @@ function fields(raw,source){
  return {distribution,sections,artist:bounded(raw.artist,100),center:center!==null&&(!ordered||center>=lo&&center<=hi)?note(center):'',source:source==='gemini'?'gemini':source==='audio'?'audio':'manual',key:bounded(raw.key,40),low:ordered?note(lo):'',high:ordered?note(hi):'',tessituraLow:tess?note(tl):'',tessituraHigh:tess?note(th):'',summary:bounded(raw.summary,900),attention:bounded(raw.attention,300),demands:selected,limitations:bounded(raw.limitations,500)};
 }
 function compatibility(a,v){
- if(a?.source==='gemini'||a?.source==='reference'||a?.source==='audio'&&!a.stats?.enough)return null;
+ if(legacy(a)||a?.source==='gemini'||a?.source==='reference'||a?.source==='audio'&&!a.stats?.enough)return null;
  const lo=midi(a?.low),hi=midi(a?.high),cl=midi(v?.low),ch=midi(v?.high);
  if([lo,hi,cl,ch].includes(null)||lo>hi||cl>ch)return null;
  const tl=midi(a.tessituraLow),th=midi(a.tessituraHigh);
@@ -177,6 +177,7 @@ function candidatesFor(x){
 }
 function review(x){
  const a=x.analysis;
+ if(legacy(a)&&a.source==='audio')return 'Medição local anterior à correção de intervalos. Consulte o histórico ou repita a análise com o arquivo original.';
  if(a?.source!=='gemini')return '';
  if(legacy(a))return 'Análise antiga sem validação acústica. Os valores originais estão no histórico e não orientam o treino. Reanalise o link ou use um arquivo autorizado.';
  const warnings=[];
@@ -1051,7 +1052,7 @@ async function localAnalysis(fd,x){
   const backing=mix?.size?await decode(mix,false,controller.signal):{};
   const lead=solo?.size?await decode(solo,true,controller.signal):{};
   if(controller.signal.aborted)throw Error('Análise local cancelada.');
-  const info=[backing.tonal||'Sem acompanhamento para estimar o tom.',lead.warning||(!solo?.size?'Sem faixa vocal isolada.':'Alturas estimadas a partir da frequência medida no arquivo de voz.')].join(' ');
+  const info=[backing.tonal||'Sem acompanhamento para estimar o tom.',lead.warning||(!solo?.size?'Sem faixa vocal isolada.':'Alturas estimadas a partir da frequência medida no arquivo de voz. Notas próximas da fronteira entre dois semitons podem aparecer nas duas barras.')].join(' ');
   if(!backing.key&&!lead.low){status=info+' Nenhum resultado anterior foi substituído.';return}
   const a=normalize({...lead,key:backing.key,engine:ENGINE,summary:info,
    attention:lead.sections?.[0]?.focus||(lead.low?'Confira as extremidades cantando a frase.':'Extensão vocal não identificada.'),
