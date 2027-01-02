@@ -24,12 +24,43 @@ function videoId(value){
 }
 const urlFor=id=>'https://www.youtube.com/watch?v='+id;
 const bounded=(v,n=300)=>typeof v==='string'?v.trim().slice(0,n):'';
-const ENGINE='18.2', VIDEO_PROTOCOL='18.0';
-const supported=engine=>engine==='18.0'||engine==='18.1'||engine===ENGINE;
+const ENGINE='18.2', VIDEO_PROTOCOL='19.1';
+const supported=engine=>engine==='18.0'||engine==='18.1'||engine===ENGINE||engine===VIDEO_PROTOCOL;
 const localItem=x=>x?.id?.startsWith('local-');
 const legacy=a=>a?.source==='gemini'&&!supported(a.engine)||a?.source==='audio'&&a.engine!==ENGINE;
 const version=a=>!a?'Sem análise':a.source==='reference'?'Referência enviada':(supported(a.engine)?'Motor '+a.engine:'Versão anterior não validada')+' · '+({manual:'Dados informados',audio:'Áudio local',gemini:'Estimativa por link'}[a.source]||'Origem desconhecida');
 const spanOf=a=>midi(a?.low)!==null&&midi(a?.high)!==null?midi(a.high)-midi(a.low):null;
+// Os palpites da IA ficam fora dos campos de medição e do cálculo de transposição.
+function linkEstimate(raw,layout,duration=0){
+ const result={};
+ if(!raw||typeof raw!=='object')return result;
+ if(raw.changing===true)result.changing=true;
+ else if(typeof raw.key==='string'&&/^[A-G][#b]? (major|minor)$/.test(raw.key))result.key=raw.key;
+ const low=midi(raw.low),high=midi(raw.high);
+ const valid=t=>Number.isInteger(t)&&t>=0&&t<(duration||86400);
+ if(layout==='solo'&&low!==null&&high!==null&&low<=high&&high-low<=36&&
+    valid(raw.lowAt)&&valid(raw.highAt)&&(low===high||raw.lowAt!==raw.highAt)){
+  Object.assign(result,{low:note(low),high:note(high),lowAt:raw.lowAt,highAt:raw.highAt});
+ }
+ return result;
+}
+function visibleEstimate(x){
+ const a=x.analysis;
+ if(a?.source!=='gemini'||a.engine!==VIDEO_PROTOCOL||!candidatesFor(x).length)return {};
+ return linkEstimate(a.estimate,a.layout,durationOf(x));
+}
+function estimateHelp(x,v){
+ const a=x.analysis;
+ if(a.engine!==VIDEO_PROTOCOL)return '<p>A versão anterior analisava apenas os trechos. Atualize este link para consultar o tom e os extremos da voz.</p>';
+ const links=v.low?[['Grave',v.lowAt,v.low],['Agudo',v.highAt,v.high]].map(([label,t,pitch])=>
+  '<a class="v-segment" href="'+urlFor(x.id)+'&amp;t='+Math.max(0,t-2)+'s" target="_blank" rel="noopener noreferrer">'+
+  '<b>'+label+' · '+pt(midi(pitch))+'</b><span>Conferir em '+time(t)+' ↗</span></a>').join(''):'';
+ const reason=['alternating','overlap'].includes(a.layout)?'Possíveis vozes diferentes. Não juntamos os extremos dos cantores.':
+  a.layout==='unavailable'?'O modelo não confirmou acesso ao áudio.':'Não foi possível localizar os dois extremos de uma só voz com segurança.';
+ return '<p class="hint">'+(v.low?'Extensão estimada · '+spanOf(v)+' semitons. ':reason+' ')+
+  (v.changing?'Possível mudança de tonalidade. ':v.key?'':'Tom do acompanhamento inconclusivo. ')+
+  'A IA pode errar a oitava. Para recomendar uma mudança de tom, use voz isolada ou notas conferidas.</p>'+links;
+}
 function normalize(raw,source){
  const engine=supported(raw?.engine)?raw.engine:'anterior';
  const local=source==='audio'&&supported(engine);
@@ -53,6 +84,7 @@ function normalize(raw,source){
   a.layout=bounded(raw.layout,24);
   a.sections=['solo','alternating','overlap'].includes(a.layout)?a.sections.filter(s=>s.cue&&s.end-s.start<=60):[];
   a.demands=[...new Set(a.sections.map(s=>s.cue))];
+  if(engine===VIDEO_PROTOCOL)a.estimate=linkEstimate(raw.estimate,a.layout);
  }
  return a;
 }
@@ -388,19 +420,29 @@ async function analyze(id){
   try{await window.AccessDevice?.remember(post,access)}catch(err){
    if(err.message?.includes('cancelada'))throw err;
   }
-  const result=await post({videoId:id,authorized:true},access);
+  const result=await post({videoId:id,authorized:true,protocol:VIDEO_PROTOCOL},access);
   if(!result.analysis)throw Error('Não foi possível analisar o vídeo.');
   const item=data.items.find(i=>i.id===id);if(!item)return;
   item.title=bounded(result.title,150)||item.title;
-  if(result.analysis.engine!==VIDEO_PROTOCOL)throw Error('O servidor não confirmou a versão do motor. O resultado anterior foi preservado.');
-  const next=normalize({...result.analysis,engine:ENGINE,model:result.model},'gemini');
+  const previousServer=result.analysis.engine==='18.0';
+  if((!previousServer&&result.analysis.engine!==VIDEO_PROTOCOL)||(previousServer&&item.analysis))throw Error('O servidor ainda não ativou a estimativa de notas. O resultado anterior foi preservado.');
+  const next=normalize({...result.analysis,engine:previousServer?ENGINE:VIDEO_PROTOCOL,model:result.model},'gemini');
   for(const s of next.sections)s.verified=false; // A IA não pode confirmar a própria hipótese.
   if(!candidatesFor({...item,analysis:next}).length&&item.analysis){
    status='Sem evidência suficiente na nova consulta. Resultado anterior preservado.';return
   }
-  const previous=structuredClone(item);archive(item);item.analysis=next;item.done=[];Object.assign(item,progressOf({}));
+  const previous=structuredClone(item);
+  const old=visibleEstimate(item),updated=visibleEstimate({...item,analysis:next});
+  if((old.low&&!updated.low)||(old.key&&!updated.key)){
+   status='A nova estimativa ficou incompleta. Mantivemos o resultado salvo.';return
+  }
+  const same=previous.analysis?.source==='gemini'&&next.sections.length===previous.analysis.sections.length&&
+   next.sections.every((s,i)=>['start','end','cue'].every(k=>s[k]===previous.analysis.sections[i][k]));
+  if(same)next.sections.forEach((s,i)=>s.verified=previous.analysis.sections[i].verified===true);
+  archive(item);item.analysis=next;
+  if(!same){item.done=[];Object.assign(item,progressOf({}))}
   if(!persist()){Object.assign(item,previous,{versions:previous.versions||[]});status='Armazenamento insuficiente. Resultado anterior preservado.';return}
-  view='overview';status=!candidatesFor(item).length?'Sem dados de canto suficientes para um plano específico.':'Confira os indícios na aba Análise. Para medir notas, use a faixa vocal isolada.';
+  view='overview';status=previousServer?'O servidor retornou apenas a análise de trechos. Atualize as notas após a publicação do servidor.':!candidatesFor(item).length?'Sem dados de canto suficientes para um plano específico.':'Confira os indícios na aba Análise. Para medir notas, use a faixa vocal isolada.';
  }catch(err){status='Análise não concluída. '+failureMessage(err)}
  finally{busy=false;if(host?.querySelector('.am'))draw()}
 }
@@ -415,7 +457,7 @@ function versions(x){
  if(!history?.length)return '';
  return '<details class="card"><summary>Análises anteriores · '+history.length+'</summary>'+history.map(v=>{
   const a=v.analysis;
-  return '<details><summary>'+e(version(a))+' · '+e(v.date?.slice(0,10))+' · '+e(a.key||'Tom em aberto')+'</summary><p>'+e([a.low,a.high,a.tessituraLow,a.tessituraHigh].filter(Boolean).join(' · '))+'</p><p>'+e(a.attention)+'</p><p>'+e(a.summary)+'</p><p>'+e(a.demands.map(k=>demands[k]).join(', '))+'</p><small>'+e(v.done.map(k=>library[k]?.name).join(' · '))+'</small></details>'
+  return '<details><summary>'+e(version(a))+' · '+e(v.date?.slice(0,10))+' · '+e(a.estimate?.key||a.key||'Tom em aberto')+'</summary><p>'+e([a.estimate?.low||a.low,a.estimate?.high||a.high,a.tessituraLow,a.tessituraHigh].filter(Boolean).join(' · '))+'</p><p>'+e(a.attention)+'</p><p>'+e(a.summary)+'</p><p>'+e(a.demands.map(k=>demands[k]).join(', '))+'</p><small>'+e(v.done.map(k=>library[k]?.name).join(' · '))+'</small></details>'
  }).join('')+'</details>';
 }
 function cleanStore(s){
@@ -997,7 +1039,7 @@ function guess(i){
 function draw(){
  halt();if(!host)return;let x=current();if(!x&&selected){selected=null;view='overview'}
  const base='<section class="am"><div class="am-head"><h1>Análise Musical</h1><p>Cole o link e descubra o que treinar antes de cantar.</p></div>';
- const notice='<p class="note">O link permite uma leitura qualitativa. Para medir notas, use áudio autorizado. Ao analisar o link, você confirma que pode enviar o vídeo público ao Gemini.</p>';
+ const notice='<p class="note">O link permite estimar o tom, as notas e os trechos de treino. Para medir a voz, use áudio isolado autorizado. Ao analisar o link, você confirma que pode enviar o vídeo público ao Gemini.</p>';
  const account=session()||window.AccessDevice?.known()?controls('disconnect','Sair neste aparelho'):'<p class="note">No primeiro acesso, entre pelo GitHub. Este aparelho pode lembrar o acesso até você sair ou apagar os dados.</p>';
  if(!x){
  let p=prefill?.formOnly?prefill:{};
@@ -1010,6 +1052,9 @@ function draw(){
  const warning=review(x),a=legacy(x.analysis)?null:evidence(x)||x.analysis,fit=warning?null:compatibility(a,profile),source=version(x.analysis);
  const ready=eligible(x)||!!preview;
  const byLink=a?.source==='gemini',pending=byLink&&!ready&&candidatesFor(x).length>0;
+ const values=byLink?visibleEstimate(x):a;
+ const linkInfo=byLink?estimateHelp(x,values):'';
+ const tone=values?.changing?'Variável':values?.key?keyLabel(values.key):byLink?'Incerto':'—';
  const checkHint='A IA pode confundir fala, instrumentos e canto. Ouça o trecho e confirme apenas se ouvir a voz cantando com a característica indicada.';
  const checkLink=controls('tab:analysis','Conferir trechos sugeridos','v-primary full');
  const tabs='<div class="v-tabs" role="group" aria-label="Sua música">'+[['overview','Resumo'],['analysis','Análise'],['train','Preparação']].map(([id,label])=>'<button type="button" data-am="tab:'+id+'" aria-pressed="'+(view===id)+'">'+(id==='train'?svg('play'):'')+label+'</button>').join('')+'</div>';
@@ -1018,24 +1063,26 @@ function draw(){
  const links=controls('tab:train','Ver meu plano de preparação →','v-primary full');
  const limits='<details class="limits"><summary>Limitações da análise</summary><p>'+e(a?.limitations||'O link permite estimativas. Valide o tom e a extensão cantando confortavelmente. As notas dos vocalizes são exercícios independentes.')+'</p></details>';
  const manual='<details class="card"><summary>Inserir dados manualmente (sem IA)</summary><form data-am-form="manual">'+input('key','Tom (cifra)',a?.key)+input('low','Nota grave (ex.: C3)',a?.low)+input('high','Nota aguda (ex.: G4)',a?.high)+input('tessituraLow','Tessitura grave (opcional)',a?.tessituraLow)+input('tessituraHigh','Tessitura aguda (opcional)',a?.tessituraHigh)+fieldArea('attention','Principal dificuldade',a?.attention)+fieldArea('summary','Observações',a?.summary)+'<fieldset><legend>Exigências observadas</legend>'+Object.entries(demands).map(([id,l])=>'<label class="am-check"><input type="checkbox" name="demand" value="'+id+'" '+(a?.demands.includes(id)?'checked':'')+'>'+e(l)+'</label>').join('')+'</fieldset><button class="primary full">Salvar análise manual</button></form></details>';
- const refresh=preview?(localItem(x)?controls('list','Voltar às análises','full'):controls('prepare','Usar este link na análise','full')):(localItem(x)?'':'<form data-am-form="ai"><button class="full">'+(x.analysis?'Analisar novamente por link':'Tentar análise')+'</button>'+notice+'</form>')+audioForm()+manual;
+ const requestLink='<form data-am-form="ai"><button class="full">'+(byLink&&a.engine!==VIDEO_PROTOCOL?'Atualizar tom e notas pelo link':x.analysis?'Analisar novamente por link':'Tentar análise')+'</button>'+notice+'</form>';
+ const refresh=preview?(localItem(x)?controls('list','Voltar às análises','full'):controls('prepare','Usar este link na análise','full')):(localItem(x)||byLink&&a.engine!==VIDEO_PROTOCOL?'':requestLink)+audioForm()+manual;
+ if(byLink&&!preview&&a.engine!==VIDEO_PROTOCOL&&(view==='overview'||view==='analysis'))body+=requestLink;
  const compare=x.id===refId&&!refMode?controls('reference','Ver referência dos prints','full soft'):''; 
  if(view==='apply'&&ready){body+=application(x)}else if(view==='overview'){
-  const artist=localItem(x)?'Arquivo do aparelho':a?.source==='gemini'?'Título por metadados do YouTube · '+(a.model||'Gemini'):a?.artist||'YouTube';
+  const artist=localItem(x)?'Arquivo do aparelho':a?.source==='gemini'?'YouTube · Estimativa por IA':a?.artist||'YouTube';
   body+='<article class="v-summary">'+(localItem(x)?'':'<a href="'+urlFor(x.id)+'" target="_blank" rel="noopener noreferrer" class="cover" aria-label="Abrir no YouTube"><img data-cover alt="" src="https://i.ytimg.com/vi/'+x.id+'/hqdefault.jpg" referrerpolicy="no-referrer">'+svg('play')+'</a>')+'<div class="v-inner"><h2>'+e(x.title)+'</h2><p class="muted">'+e(artist||'YouTube')+'</p>'+
-    metrics([['Tom provável',keyLabel(a?.key)],['Mais grave',pt(midi(a?.low))],['Mais aguda',pt(midi(a?.high))]])+
-    (spanOf(a)!==null?'<p>Extensão · '+spanOf(a)+' semitons</p>':'<small>Traço indica dado não identificado. Nenhuma transposição foi calculada.</small>')+
+    metrics([['Tom provável',tone],['Mais grave',byLink&&!values.low?'Incerta':pt(midi(values?.low))],['Mais aguda',byLink&&!values.high?'Incerta':pt(midi(values?.high))]])+
+    (byLink?linkInfo:spanOf(a)!==null?'<p>Extensão · '+spanOf(a)+' semitons</p>':'<small>Traço indica dado não identificado. Nenhuma transposição foi calculada.</small>')+
     '<h3 class="aqua">'+svg('focus')+' Principal ponto de atenção</h3><p>'+e(pending?checkHint:byLink?section(x)?.focus||'Nenhum trecho confirmado.':a?.attention||'Sem informação suficiente sobre o canto.')+'</p><p class="muted">'+e(byLink?'Hipótese da IA · '+(a.summary||'Sem dados'):a?.summary)+'</p><div class="v-origin">'+e(source)+'<b>'+(refMode?'88% na origem':a?.source==='gemini'?'Por link':'')+'</b></div></div></article>';
   if(ready)body+=links;
   if(!ready&&!preview)body+=(pending?checkLink:'')+controls('basic','Treino sem IA',pending?'full':'v-primary full');
   body+=(pending?'':controls('tab:analysis','Ver análise detalhada','full soft'))+compare+limits+refresh+versions(x);
  }else if(view==='analysis'){
   const dist=a?.distribution||[],peak=dist.slice().sort((a,b)=>b.weight-a.weight)[0],center=midi(a?.center)||midi(peak?.pitch);
-  const lo=midi(a?.low),hi=midi(a?.high);
+  const lo=midi(values?.low),hi=midi(values?.high);
   const bars=peak?'<div class="v-chart">'+dist.map(n=>'<div><i style="height:'+Math.round(100*n.weight/peak.weight)+'%" class="'+(n.weight>=peak.weight*.8?'peak':'')+'"></i><span>'+pt(midi(n.pitch))+'</span></div>').join('')+'</div><p class="hint">'+(a.source==='audio'?'Tempo detectado em cada nota · '+dist.map(n=>pt(midi(n.pitch))+' '+n.weight+' s').join(' · '):'Distribuição aproximada da referência.')+'</p>':'<p class="muted">Não há distribuição confiável para esta análise.</p>';
   body+=measurements(a)+'<div><h2>Análise da música</h2><p class="muted">'+e(source)+(refMode?' · confiança indicada de 88%':'')+'</p></div><details open class="v-info"><summary>Notas e extensão</summary>'+
-  metrics([['Mais grave',pt(lo)],['Mais aguda',pt(hi)],['Concentração',pt(center)]])+'<h3>Distribuição das notas</h3>'+bars+
-  (lo===null||hi===null?'<p>Sem notas vocais identificadas para o teclado.</p>':'<h3>Notas no teclado</h3>'+keyboard(lo,hi,center,dist)+'<p class="hint" data-audition>Toque em uma tecla para ouvir.</p>')+'</details>';
+  metrics([['Mais grave',pt(lo)],['Mais aguda',pt(hi)],byLink?['Tom provável',tone]:['Concentração',pt(center)]])+linkInfo+'<h3>Distribuição das notas</h3>'+bars+
+  (lo===null||hi===null?'<p>Sem notas vocais identificadas para o teclado.</p>':'<h3>Notas no teclado</h3>'+keyboard(lo,hi,center,byLink?[{pitch:values.low},{pitch:values.high}]:dist)+'<p class="hint" data-audition>Toque em uma tecla para ouvir.</p>')+'</details>';
   body+='<div class="v-info"><h2>'+(byLink?'Trechos sugeridos pela IA':'Trechos mais exigentes')+'</h2>'+(byLink?'<p>'+checkHint+'</p>':'')+timing(x)+(candidatesFor(x).map(s=>a?.source==='audio'?'<p>'+time(s.start)+' a '+time(s.end)+' · '+e(s.focus)+'</p>':'<a class="v-segment" href="'+urlFor(x.id)+'&amp;t='+s.start+'s" target="_blank" rel="noopener noreferrer"><b>'+time(s.start)+' a '+time(s.end)+' ↗</b><span>'+e(s.focus)+'</span></a>'+(byLink?controls('verify:'+a.sections.indexOf(s),s.verified?'Confirmado por mim · desfazer':'Confirmo o canto e a característica',s.verified?'full soft':'full'):'')).join('')||'<p>'+e(a?.attention||'Sem trechos identificados.')+'</p><small>Sem marcações de tempo confiáveis.</small>')+'</div>';
   body+='<div class="v-info"><h2>Exigências vocais</h2><div class="pills">'+((byLink&&!ready?[]:a?.demands)?.map(k=>'<span>'+e(demands[k])+'</span>').join('')||'Sem dados')+'</div><p>Tessitura estimada · '+(a?.tessituraLow?pt(midi(a.tessituraLow))+' a '+pt(midi(a.tessituraHigh)):'não informada')+'</p></div>';
   body+='<div class="v-info"><h2>Compatibilidade com sua voz</h2><p>'+ (hasRange()?'Região confortável de '+pt(midi(profile.low))+' a '+pt(midi(profile.high))+'.':'Cadastre sua região confortável em Minha Voz para comparar.')+'</p>'+(fit?.outside?'<p>Nenhum ajuste de até 6 semitons acomoda toda a extensão na sua região.</p>':fit?'<b>'+(fit.shift===0?'Experimente manter o tom':(fit.shift>0?'Suba ':'Baixe ')+Math.abs(fit.shift)+(Math.abs(fit.shift)===1?' semitom':' semitons'))+'</b><p class="hint">'+(fit.outside?'Ainda há notas fora da região cadastrada.':'Confira o conforto no refrão antes de decidir.')+'</p>':'')+'</div>'+(ready?links:'')+compare+limits+refresh+versions(x);
@@ -1229,7 +1276,7 @@ async function submit(form){
   }else if(songId&&!item.songId)item.songId=songId;
   if(!persist()){setStatus('Não foi possível salvar. Verifique o armazenamento do aparelho.');return}
   prefill=null;selected=id;view='overview';
-  if(item.analysis&&!legacy(item.analysis)&&(item.analysis.source!=='gemini'||candidatesFor(item).length)){setStatus('Resultado salvo neste aparelho. Nenhuma nova consulta.');return}
+  if(item.analysis&&!legacy(item.analysis)&&(item.analysis.source!=='gemini'||item.analysis.engine===VIDEO_PROTOCOL&&candidatesFor(item).length)){setStatus('Resultado salvo neste aparelho. Nenhuma nova consulta.');return}
   return analyze(id);
  }
  if(!x||preview||lab)return;
