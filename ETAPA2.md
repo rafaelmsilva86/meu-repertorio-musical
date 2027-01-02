@@ -31,3 +31,9 @@ Execute cada arquivo tests/*.cjs com Node na raiz do projeto. tests/integracao.c
 Os testes identificaram uma incompatibilidade com o simulador da interface do afinador e um empate de prioridade para a passagem conhecida. Ambos foram corrigidos. As verificações não substituem teste no Moto G32 físico, escuta de um professor, microfone físico ou validação de rede com os serviços externos.
 
 Resultado antes da publicação: as dez suítes passaram. Foram exercitadas 71 guias em ambiente simulado, 8 demandas de preparação, 3 tempos de preparação rápida, preservação de registros fictícios e catálogo de 500 músicas. Nas 1.872 notas de guia sintetizada dos 55 estudos sem o bloco de ornamentação, o desvio máximo observado ficou abaixo de 0,19 cent. Os 16 estudos de ornamentação passaram pelo player simulado, fora dessa medição. A próxima verificação é abrir a versão publicada em larguras pequenas e, quando disponível, no aparelho físico.
+
+## Validação no GitHub Pages
+
+A publicação 627a0ea carregou os 71 exercícios após reabrir a página. A biblioteca e os resultados de busca foram conferidos em larguras de 320, 360, 393 e 768 px sem excesso horizontal da página. Em 360 px, foram verificados avanço do relógio, indicação de nota e sílaba, pausa, transposição, direção descendente, alteração de 64 para 72 BPM e retorno ao filtro. No navegador, a reprodução interrompida não foi contada como canto. Foi conferido o formulário Adicionar progresso sem inserir prática fictícia e a alternância de tema foi revertida.
+
+A correção 19.0.1 ajusta a concordância quando a busca retorna um estudo. Próximo teste de campo sugerido em Moto G32 com e sem fones. A entrada de áudio real, o serviço remoto de análise e o aparelho físico continuam fora desta verificação.
