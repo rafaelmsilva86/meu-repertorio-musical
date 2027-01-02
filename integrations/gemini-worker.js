@@ -1,7 +1,7 @@
 // Cloudflare Worker. Configure segredos no painel, nunca no GitHub.
 const ORIGIN='https://rafaelmsilva86.github.io';
 // Mantém o contrato anterior para instalações que não solicitam estimativas.
-const LINK='19.1';
+const LINK='19.1', CURRENT='19.2';
 const ENGINE='18.0';
 const CUES={
  sustain:'Vogal sustentada',range:'Contraste de registros',transition:'Mudanças de região',
@@ -24,28 +24,41 @@ const enriched=record({...schema.properties,
  low:endpoint,high:endpoint
 });
 const estimatePrompt=common+' Não transcreva letra, música, sequência de notas ou melodia. Use somente o áudio ouvido. Sem evidência auditiva ou sem acesso ao áudio, deixe os campos musicais desconhecidos. Em harmony estime a tônica do acompanhamento em cifra (A a G com # ou b se necessário) e o modo predominante, independentemente da extensão cantada. Para modulação use changing, se ambíguo use unknown e tonic vazio. Em low e high estime somente as duas alturas extremas bem definidas da mesma voz principal solo em toda a gravação, excluindo fala, baixo, instrumentos, efeitos, coro e vozes de apoio. Use cifra científica com oitava (Dó central C4, Lá de 440 Hz A4), second em segundos inteiros desde o começo do vídeo para conferir cada extremo, source lead. Se mais de um cantor, dúvida sobre nota, oitava ou localização, use note vazio, second -1 e source unclear.';
-function estimates(parsed,sections){
+// O tom pertence ao acompanhamento. A linha vocal e as sugestões de treino
+// têm evidências próprias. Uma análise sem trechos pode ter dados musicais.
+const tones=['C','C#','Db','D','D#','Eb','E','F','F#','Gb','G','G#','Ab','A','A#','Bb','B','unknown'];
+const independent=record({...enriched.properties,
+ audio:{type:'string',enum:['heard','unavailable']},
+ harmony:record({tonic:{type:'string',enum:tones},mode:enriched.properties.harmony.properties.mode}),
+ line:{type:'string',enum:['single','lead_with_backing','multiple','unclear']}
+});
+const independentPrompt=common+' Nunca transcreva letra, sequência de notas ou melodia. Informe em audio se ouviu o som do vídeo. Faça três avaliações independentes. 1. Estime o centro tonal pelo acompanhamento, considerando resoluções e repousos harmônicos no conjunto do áudio. Em harmony indique tônica e modo, changing para modulação ou unknown em caso de dúvida. 2. Identifique em line se há um solista, um solista distinguível com apoio, mais de um cantor principal ou uma linha indistinta. Estime separadamente low e high da mesma voz principal, mesmo se houver apoio em outras passagens. Em cada extremo, use apenas uma nota cantada claramente audível pelo solista, sem fala, coro, outra voz simultânea ou instrumento confundível. Use cifra com oitava científica (C4 é dó central, A4 é 440 Hz), second em segundos inteiros desde o início do vídeo e source lead. Se não distinguir a altura, a oitava, a voz ou o instante, use note vazio, second -1 e source unclear só para o extremo em dúvida. Se dois solistas se alternam, não combine suas alturas. 3. Sugira trechos para treino em sections independentemente dos extremos. Se não ouvir o áudio, use unavailable e deixe todos os dados musicais desconhecidos.';
+function estimates(parsed,sections,current){
  const result={};
- if(!sections.length)return result;
+ if(current?(parsed.audio!=='heard'||parsed.layout==='unavailable'):!sections.length)return result;
  const h=parsed.harmony;
- if(typeof h?.tonic==='string'&&/^[A-G][#b]?$/.test(h.tonic)&&['major','minor'].includes(h.mode))result.key=h.tonic+' '+h.mode;
+ const tonic=typeof h?.tonic==='string'?h.tonic.trim().replace('♯','#').replace('♭','b'):'';
+ if(/^[A-G][#b]?$/.test(tonic)&&['major','minor'].includes(h.mode))result.key=tonic+' '+h.mode;
  if(h?.mode==='changing')result.changing=true;
- if(parsed.layout!=='solo')return result;
+ const backing=current&&parsed.layout==='overlap'&&parsed.line==='lead_with_backing';
+ if(!backing&&(parsed.layout!=='solo'||(current&&!['single','lead_with_backing'].includes(parsed.line))))return result;
  const valid=x=>{
   if(x?.source!=='lead'||!Number.isInteger(x.second)||x.second<0||x.second>=86400||typeof x.note!=='string')return null;
-  const m=/^([A-G])([#b]?)([1-7])$/.exec(x.note);
+  const m=/^([A-G])([#b]?)([1-7])$/.exec(x.note.trim().replace('♯','#').replace('♭','b'));
   if(!m)return null;
-  return (+m[3]+1)*12+'C D EF G A B'.indexOf(m[1])+(m[2]==='#'?1:m[2]==='b'?-1:0);
+  const pitch=(+m[3]+1)*12+'C D EF G A B'.indexOf(m[1])+(m[2]==='#'?1:m[2]==='b'?-1:0);
+  return {pitch,note:m[0],at:x.second};
  };
- const {low,high}=parsed,l=valid(low),u=valid(high);
- // Limite conservador de sanidade para estimativa, não um limite fisiológico.
- if(l!==null&&u!==null&&l<=u&&u-l<=36&&(l===u||low.second!==high.second)){
-  result.low=low.note;result.high=high.note;result.lowAt=low.second;result.highAt=high.second;
- }
+ const lo=valid(parsed.low),hi=valid(parsed.high);
+ if(!current&&(!lo||!hi))return result;
+ if(lo&&hi&&(lo.pitch>hi.pitch||hi.pitch-lo.pitch>36||(lo.pitch!==hi.pitch&&lo.at===hi.at)))return result;
+ if(lo)Object.assign(result,{low:lo.note,lowAt:lo.at});
+ if(hi)Object.assign(result,{high:hi.note,highAt:hi.at});
  return result;
 }
-function interpret(parsed,withNotes=false){
+function interpret(parsed,withNotes=false,current=false){
  if(!parsed||!layouts.includes(parsed.layout)||!Array.isArray(parsed.sections))return null;
+ if(current&&parsed.audio!=='heard')parsed={layout:'unavailable',sections:[]};
  const sections=[],demands=[];
  if(['solo','alternating','overlap'].includes(parsed.layout)){
   for(const s of parsed.sections){
@@ -57,7 +70,7 @@ function interpret(parsed,withNotes=false){
   }
  }
  const summary=({solo:'Uma voz principal sugerida.',alternating:'Possível alternância de cantores.',overlap:'Possíveis vozes simultâneas ou harmonias.',unclear:'Voz principal indistinta.',none:'Canto não identificado.',unavailable:'Áudio não confirmado pelo modelo.'})[parsed.layout];
- return {engine:withNotes?LINK:ENGINE,...(withNotes?{estimate:estimates(parsed,sections)}:{}),layout:parsed.layout,sections,demands,summary,
+ return {engine:current?CURRENT:withNotes?LINK:ENGINE,...(current?{line:parsed.line||'unclear'}:{}),...(withNotes?{estimate:estimates(parsed,sections,current)}:{}),layout:parsed.layout,sections,demands,summary,
   attention:sections[0]?.focus||'Sem evidência suficiente para uma preparação específica.',
   limitations:withNotes?'Estimativas da IA sujeitas a erro de tom, oitava ou instrumento. Confira no vídeo. Use uma faixa vocal isolada para medir a extensão.':'Leitura qualitativa do vídeo. Confira cada trecho de ouvido. Sem medição de tom, notas ou extensão da voz.'};
 }
@@ -133,9 +146,9 @@ export default {async fetch(req,env){
  if(body?.check===true)return respond(200,{ready:true,model:MODEL},origin);
  if(!body||body.authorized!==true||typeof body.videoId!=='string'||!/^[A-Za-z0-9_-]{11}$/.test(body.videoId))return respond(400,{error:'Vídeo público válido e autorização são obrigatórios.'},origin);
  try{
- const withNotes=body.protocol===LINK;
+ const current=body.protocol===CURRENT,withNotes=current||body.protocol===LINK;
  let model=MODEL;
- const request=()=>fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},body:JSON.stringify({model,store:false,input:[{type:'text',text:withNotes?estimatePrompt:prompt},{type:'video',uri:'https://www.youtube.com/watch?v='+body.videoId}],response_format:{type:'text',mime_type:'application/json',schema:withNotes?enriched:schema}})});
+ const request=()=>fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},body:JSON.stringify({model,store:false,input:[{type:'text',text:current?independentPrompt:withNotes?estimatePrompt:prompt},{type:'video',uri:'https://www.youtube.com/watch?v='+body.videoId}],response_format:{type:'text',mime_type:'application/json',schema:current?independent:withNotes?enriched:schema}})});
  let res=await request();
  if([502,503,504].includes(res.status)){
   await res.body?.cancel();
@@ -145,7 +158,7 @@ export default {async fetch(req,env){
  if(!res.ok){if(res.status===429)return respond(429,{error:'Cota gratuita atingida ou serviço ocupado. Tente após a renovação da cota.'},origin);if(res.status===403||res.status===401)return respond(403,{error:'Gemini recusou o acesso. Verifique elegibilidade gratuita, chave e disponibilidade do vídeo.'},origin);return respond(502,{error:'Gemini não concluiu a análise (HTTP '+res.status+').'},origin)}
  const raw=await res.json(),out=outputText(raw);
  let parsed;try{parsed=JSON.parse(out)}catch{return respond(502,{error:'A IA não retornou uma análise estruturada.'},origin)}
- const analysis=interpret(parsed,withNotes);
+ const analysis=interpret(parsed,withNotes,current);
  if(!analysis)return respond(502,{error:'Leitura do vídeo incompleta. Tente um áudio autorizado.'},origin);
  return respond(200,{analysis,model,title:await videoTitle(body.videoId)},origin);
  }catch{return respond(502,{error:'Não foi possível conectar ao Gemini.'},origin)}
