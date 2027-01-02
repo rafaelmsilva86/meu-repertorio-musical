@@ -194,8 +194,12 @@ window.Rotina=(()=>{
    const next={...v,low:d.low,high:d.high,person:d.person,type:d.type}
    if(pending)next.mapData=JSON.stringify(pending)
    if(numberNote(next.min)>numberNote(next.low)||numberNote(next.max)<numberNote(next.high))return alert('Essas notas ultrapassam a extensão registrada. Revise os limites em Registrar minhas notas.')
-   state.voice=next
-   if(!save()){state.voice=v;return}
+   const prior=state.voiceMaps;
+   const maps=[...(prior||[])],previous=stored(v);
+   if(!maps.length&&previous)maps.push({date:previous.when,low:v.low||noteAt(previous.low),high:v.high||noteAt(previous.high),source:'Mapa anterior',data:v.mapData});
+   if(pending||v.low!==next.low||v.high!==next.high)maps.unshift({date:localDate(),low:next.low,high:next.high,source:pending?'Microfone e confirmação pessoal':'Informado manualmente',data:pending?next.mapData:''});
+   state.voiceMaps=maps;state.voice=next
+   if(!save()){state.voice=v;state.voiceMaps=prior;return}
    pending=null
    go(4)
    if(!state.vocalPlan)planForm()
