@@ -933,7 +933,7 @@ function filterStudies(){
    if(q||stars)d.open=!d.hidden;
   }
  });
- host.querySelector('[data-found]').textContent=count+' exercícios';
+ host.querySelector('[data-found]').textContent=count+(count===1?' exercício':' exercícios');
 }
 function training(x){
  const begin='<section class="am detail training"><div class="v-top">'+iconBtn(lab==='hub'?'lab:back':'lab:hub','Voltar','back')+'<h1>'+(modes[lab]?.[0]||'Treinos vocais')+'</h1></div>';
