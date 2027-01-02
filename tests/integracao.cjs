@@ -104,7 +104,7 @@ const data=()=>JSON.parse(mem.get('repertorio.pro.v1'));
  const solo={name:'A.wav',size:samples.byteLength,arrayBuffer:async()=>samples.buffer};
  click('analysis');await t.submit({dataset:{amForm:'audio'},data:{solo}});
  const file=()=>data().analysis.items.find(x=>x.id.startsWith('local-'));
- assert.ok(file(),html().slice(0,450));assert.equal(file().analysis.engine,'18.0');
+ assert.ok(file(),html().slice(0,450));assert.equal(file().analysis.engine,'18.1');
  assert.equal(file().analysis.stats.span,12);assert.equal(file().analysis.low,'C3');assert.equal(file().analysis.high,'C4');
  assert.ok(env.AnalysisMusic.eligible(file()));assert.ok(env.AnalysisMusic.recommended(file()).length);
  await press('tab:analysis');assert.match(html(),/12 semitons/);assert.doesNotMatch(html(),/youtu.be|youtube.com/);
