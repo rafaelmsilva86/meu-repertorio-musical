@@ -57,11 +57,21 @@ function voice(a){
   if(prev&&i-prev.end<=2&&Math.abs(p-prev.n)<.68){prev.val.push(p);prev.end=i}
   else runs.push({start:i,end:i,n:Math.round(p),val:[p]});
  }
- const stable=runs.filter(r=>{
+ const candidates=runs.filter(r=>{
   const v=ordered(r.val);
-  r.n=Math.round(quantile(v,.5));
+  r.pitch=quantile(v,.5);r.n=Math.round(r.pitch);
   return v.length>=6&&quantile(v,.9)-quantile(v,.1)<.86;
  });
+ // Evita converter oscilações na fronteira do arredondamento em saltos.
+ // Mantém pausas e compara as frequências antes de quantizar as notas.
+ const stable=[];
+ for(const r of candidates){
+  const last=stable.at(-1);
+  if(last&&r.start-last.end<=3&&Math.abs(last.pitch-r.pitch)<.5){
+   last.end=r.end;last.val.push(...r.val);
+   last.pitch=quantile(ordered(last.val),.5);last.n=Math.round(last.pitch);
+  }else stable.push(r);
+ }
  const counts=new Map();
  for(const r of stable)counts.set(r.n,(counts.get(r.n)||0)+r.val.length);
  const usable=stable.filter(r=>counts.get(r.n)>=10);
@@ -80,7 +90,8 @@ function voice(a){
    held++;sections.push({start:Math.floor(r.start*.02),end:Math.ceil((r.end+1)*.02),focus:'Sustentação de cerca de '+round(seconds)+' s',cue:'sustain'});
   }
   if(!prev||r.start-prev.end>15||prev.n===r.n)continue;
-  const gap=Math.abs(prev.n-r.n);
+  const gap=Math.round(Math.abs(prev.pitch-r.pitch));
+  if(!gap)continue;
   intervals++;sizes.set(gap,(sizes.get(gap)||0)+1);
   largest=Math.max(largest,gap);
   if(gap>=5){
