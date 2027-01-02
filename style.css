@@ -440,3 +440,13 @@ nav button{min-height:68px;justify-content:flex-start;gap:3px}
 .diary button{margin:5px 4px 5px 0}
 .diary meter{display:block;accent-color:var(--accent);width:100%}
 @media(max-width:400px){nav{gap:0}.shortcuts button{font-size:.75rem}}
+.training [data-study][hidden],.training details[hidden]{display:none}
+.studio.memory .units,.studio.memory .piano,.studio.memory [data-caption]{visibility:hidden}
+.training [data-star-filter]{width:auto;vertical-align:middle;accent-color:currentColor}
+.training [data-found],.studio [data-clock]{font-variant-numeric:tabular-nums}
+.studio .v-info,.training .v-info{overflow-wrap:anywhere;min-width:0}
+.studio .units{flex-wrap:wrap}
+.am.detail .studio .units span,.am.detail.studio .units span{flex:0 1 auto;min-width:3.25em;padding-inline:4px}
+.studio select,.training select,.diary select,dialog select{min-width:0;max-width:100%}
+.studio .v-set{flex-wrap:wrap;justify-content:center}
+.studio .v-intro h2,.training summary,.studio summary{overflow-wrap:anywhere}

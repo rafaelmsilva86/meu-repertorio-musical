@@ -22,7 +22,7 @@ class AudioContext{
 }
 const doc={documentElement:node('html'),querySelector:node,querySelectorAll:()=>[],addEventListener(k,f){(events[k]??=[]).push(f)}};
 const stack=[];
-const env={document:doc,list,URL,URLSearchParams,crypto,AudioContext,AbortController,TextEncoder,location:{hash:'',search:''},navigator:{onLine:false},
+const env={performance:{now:()=>clock*1000},document:doc,list,URL,URLSearchParams,crypto,AudioContext,AbortController,TextEncoder,location:{hash:'',search:''},navigator:{onLine:false},
  history:{state:null,replaceState(r){this.state=r},pushState(r){stack.push(this.state);this.state=r},back(){this.state=stack.pop();env.popstate({state:this.state})}},
  getComputedStyle:()=>({getPropertyValue:()=>''}),matchMedia:()=>node('media'),scrollY:0,scrollTo:stub,alert:m=>{throw Error(m)},
  localStorage:{getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v),removeItem:k=>mem.delete(k)},
@@ -53,27 +53,27 @@ const data=()=>JSON.parse(mem.get('repertorio.pro.v1'));
  click('back');assert.match(html(),/Meus Favoritos/);assert.equal(node('#favQuery').value,'___xyzabc');
  click('go:4');assert.match(html(),/Barítono/);click('go:7');assert.match(html(),/Percepção auditiva/);
  const t=env.AnalysisMusic._test;
- await press('lab:technique');assert.equal(html().match(/data-am="exercise:/g).length,31);
+ await press('lab:technique');assert.equal(html().match(/data-am="exercise:/g).length,71);
  t.settings.reps=1;
- for(const it of env.AnalysisMusic.choices().slice(15)){
+ for(const it of env.AnalysisMusic.choices()){
   assert.equal(it.beats.length,it.syllables.length);
   await press('exercise:'+it.id);assert.equal(data().activities[0].stage,'Iniciado');assert.ok(t.player().running);
   await tick(2);await tick(18);
   assert.equal(data().activities[0].stage,'Guia concluída');assert.equal(data().activities[0].confirmed,false);
   await press('practiced');await press('practiced');await press('exit');
  }
- assert.equal(data().activities.length,16);assert.ok(ramps>0);
+ assert.equal(data().activities.length,71);assert.ok(ramps>0);
  await press('lab:focus');await press('exercise:pitch');await press('play');await press('exit');
  assert.equal(data().activities[0].origin,'Treino direcionado');assert.equal(data().activities[0].confirmed,false);
  await press('lab:ear');await press('hear');await press('guess:2');await press('guess:0');
  assert.equal(data().activities[0].heard,1);await press('pair');await press('guess:0');assert.equal(data().activities[0].heard,2);
  await press('lab:echo');await press('exercise:soft');await tick(35);assert.equal(data().activities[0].mode,'Melodia e afinação');
- click('go:5');assert.match(html(),/17 sessões/);assert.match(html(),/Teste antigo/);
+ click('go:5');assert.match(html(),/72 sessões/);assert.match(html(),/Teste antigo/);
  for(const k of ['logs','meta','theme','voice','checks','analysis'])assert.deepEqual(data()[k],before[k],k);
  run("Diary.action('edit:0');Diary.submit({status:'Pratiquei',rating:'Difícil',date:localDate(),origin:'Treino livre',note:'teste'});validate(JSON.parse(JSON.stringify(state)))");
- assert.match(html(),/18 sessões/);
+ assert.match(html(),/73 sessões/);
  run("Diary.action('edit:0');Diary.submit({status:'Não pratiquei',rating:'Não avaliado',date:localDate(),origin:'Treino livre',note:''})");
- assert.match(html(),/17 sessões/);
+ assert.match(html(),/72 sessões/);
  click('analysis');await t.submit({dataset:{amForm:'add'},data:{link:'https://m.youtube.com/watch?v=1234abcdefg'}});assert.match(html(),/Sem internet/);
  run("state=validate(JSON.parse(JSON.stringify(state)))");assert.ok(data().analysis.items.some(x=>x.id==='abcdefgh123'));
  const many=env.AnalysisMusic.validate({items:Array.from({length:160},(_,i)=>({...before.analysis.items[0],id:String(i).padStart(11,'0')}))});
@@ -114,5 +114,50 @@ const data=()=>JSON.parse(mem.get('repertorio.pro.v1'));
  await t.submit({dataset:{amForm:'audio'},data:{solo:{...solo,arrayBuffer:async()=>new Float32Array(samples.length).buffer}}});
  assert.equal(file().versions.length,1);
  click('go:5');assert.match(html(),/A.wav/);
- console.log('OK · '+list.length+' músicas, navegação, favoritos, dados antigos, 31 exercícios, 16 novas guias, correção, interrupção, percepção, offline');
+ // Cobertura da preparação por demanda, passagem conhecida, troca e histórico.
+ const sample=before.analysis.items[0],voice={low:'C3',high:'E4'};
+ const ids=(x,v=voice)=>env.AnalysisMusic.recommended(x,v).map(it=>it.id);
+ const snap={...sample,done:[],choices:[],analysis:{...sample.analysis,high:'C4'}};
+ assert.equal(ids(snap)[3],'sixth');
+ assert.equal(ids(snap,{...voice,passage:'B3'})[3],'bridge');
+ assert.equal(ids({...snap,choices:[null,null,null,'range']})[3],'range');
+ assert.equal(ids({...snap,analysis:null}).length,0);
+ for(const demand of ['sustain','transition','articulation','dynamics','agility','projection','range','rhythm']){
+  const result=ids({...snap,analysis:{...snap.analysis,demands:[demand]}});
+  assert.equal(result.length,5);
+  assert.ok(result.some(id=>env.AnalysisMusic.choices().find(it=>it.id===id).cue===demand),demand);
+  assert.ok(!result.includes('cool'));
+ }
+ click('go:7');await press('lab:technique');
+ run("Diary.toggleStar('bridge');state=validate(JSON.parse(JSON.stringify(state)))");
+ assert.ok(env.Diary.starred('bridge'));
+ node('[data-air]').value='4';await press('air');await tick(1);await press('air');await press('saveAir');await press('saveAir');
+ assert.equal(data().activities.filter(r=>r.exercise==='breath').length,1);
+ await press('lab:ear');
+ for(const mode of ['notes','intervals']){
+  await press('type:'+mode);await press('hear');await press('guess:0');await press('guess:1');
+  assert.equal(data().activities[0].earMode,mode);assert.equal(data().activities[0].heard,1);
+ }
+ await press('lab:focus');
+ const oldSettings=JSON.stringify(t.settings);
+ for(const minutes of [5,10,15]){
+  await press('quick:'+minutes);
+  assert.match(html(),/Preparação rápida/);
+  for(let i=0;i<5;i++){await tick(500)}
+  const steps=data().activities.slice(0,5);
+  assert.equal(new Set(steps.map(r=>r.group)).size,1);
+  assert.ok(steps.every(r=>!r.confirmed&&r.stage==='Guia concluída'));
+  assert.ok(Math.abs(steps.reduce((total,r)=>total+r.seconds,0)-minutes*60)<32);
+  await press('exit');assert.equal(JSON.stringify(t.settings),oldSettings);
+ }
+ click('go:5');assert.match(html(),/Adicionar progresso/);
+ const length=data().activities.length;
+ run("Diary.action('new');Diary.submit({date:localDate(),origin:'Treino livre',name:'Travessia curta',rating:'Difícil',note:'<b>observação</b>',status:'Pratiquei',song:'Teste',goal:'leveza',advance:'controle',improvement:'Melhorou',result:'3 s informados',proof:'anotação'})");
+ assert.equal(data().activities[0].exercise,'bridge');
+ assert.equal(data().activities[0].skill,'Passagem vocal');assert.match(html(),/3 s informados/);assert.match(html(),/&lt;b&gt;/);
+ run("Diary.action('edit:0');Diary.submit({date:localDate(),origin:'Treino livre',name:'Travessia curta',rating:'Fácil',status:'Pratiquei',note:'corrigido'});state=validate(JSON.parse(JSON.stringify(state)));save()");
+ assert.equal(data().activities.length,length+1);assert.equal(data().activities[0].note,'corrigido');
+ assert.equal(data().activities[0].goal,'leveza');assert.equal(data().meta[list[0].id].fav,true);
+ console.log('OK · 8 demandas, passagem, favoritos de treino, cronômetro, notas, intervalos, 3 durações, registro e edição');
+ console.log('OK · '+list.length+' músicas, navegação, favoritos, dados antigos, 71 exercícios, 71 guias, correção, interrupção, percepção, offline');
 })().catch(e=>{console.error(e.stack.slice(0,680));process.exitCode=1})

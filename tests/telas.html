@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teste de largura dos treinos</title>
+<style>body{font:16px system-ui;margin:8px}main{display:flex;gap:12px}iframe{display:block;border:0;height:800px}output{display:block;padding-block:8px}</style>
+<p>Verificação manual dos treinos. As telas usam o armazenamento normal do aplicativo. A página não inicia exercícios.</p>
+<main></main>
+<script>
+for(const width of [320,360,393,768]){
+ const box=document.createElement('section'),out=document.createElement('output'),frame=document.createElement('iframe');
+ box.append(out,frame);document.querySelector('main').append(box);
+ frame.width=width;frame.title='Treinos em '+width+' px';
+ frame.onload=()=>{
+  const doc=frame.contentDocument;
+  if(!doc)return;
+  const check=()=>{
+   const result=doc.documentElement.scrollWidth;
+   out.textContent=width+' px · '+(doc.querySelector('.am')?(result<=width?'sem excesso horizontal':'conteúdo com '+result+' px'):'aguardando treinos');
+  };
+  new ResizeObserver(check).observe(doc.body);
+  new MutationObserver(check).observe(doc.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open','hidden']});
+  check();
+ };
+ frame.src='../#treinos';
+}
+</script>
+</html>
