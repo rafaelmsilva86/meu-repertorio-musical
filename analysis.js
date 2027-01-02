@@ -24,15 +24,16 @@ function videoId(value){
 }
 const urlFor=id=>'https://www.youtube.com/watch?v='+id;
 const bounded=(v,n=300)=>typeof v==='string'?v.trim().slice(0,n):'';
-const ENGINE='18.0';
+const ENGINE='18.1', VIDEO_PROTOCOL='18.0';
+const supported=engine=>engine==='18.0'||engine===ENGINE;
 const localItem=x=>x?.id?.startsWith('local-');
-const legacy=a=>a?.source==='gemini'&&a.engine!==ENGINE;
-const version=a=>!a?'Sem análise':a.source==='reference'?'Referência enviada':(a.engine===ENGINE?'Motor '+ENGINE:'Versão anterior não validada')+' · '+({manual:'Dados informados',audio:'Áudio local',gemini:'Estimativa por link'}[a.source]||'Origem desconhecida');
+const legacy=a=>a?.source==='gemini'&&!supported(a.engine);
+const version=a=>!a?'Sem análise':a.source==='reference'?'Referência enviada':(supported(a.engine)?'Motor '+a.engine:'Versão anterior não validada')+' · '+({manual:'Dados informados',audio:'Áudio local',gemini:'Estimativa por link'}[a.source]||'Origem desconhecida');
 const spanOf=a=>midi(a?.low)!==null&&midi(a?.high)!==null?midi(a.high)-midi(a.low):null;
 function normalize(raw,source){
- const engine=raw?.engine===ENGINE?ENGINE:'anterior';
- const local=source==='audio'&&engine===ENGINE;
- const link=source==='gemini'&&engine===ENGINE;
+ const engine=supported(raw?.engine)?raw.engine:'anterior';
+ const local=source==='audio'&&supported(engine);
+ const link=source==='gemini'&&supported(engine);
  const a=fields(raw,local?'audio':source);
  a.engine=engine;
  if(source==='audio'&&!local)throw Error('Versão de áudio incompatível.');
@@ -82,7 +83,7 @@ function fields(raw,source){
  const tess=tl!==null&&th!==null&&tl<=th&&(!ordered||tl>=lo&&th<=hi);
  const selected=[...new Set(Array.isArray(raw.demands)?raw.demands.filter(k=>Object.hasOwn(demands,k)):[])].slice(0,8);
  const distribution=(Array.isArray(raw.distribution)?raw.distribution:[]).filter(x=>x&&midi(x.pitch)!==null&&Number.isFinite(x.weight)&&x.weight>0&&x.weight<=(source==='audio'?360:100)&&(!ordered||(midi(x.pitch)>=lo&&midi(x.pitch)<=hi))).slice(0,source==='audio'?108:16).map(x=>({pitch:note(midi(x.pitch)),weight:x.weight})).sort((a,b)=>midi(a.pitch)-midi(b.pitch));
- const sections=(Array.isArray(raw.sections)?raw.sections:[]).filter(x=>x&&Number.isInteger(x.start)&&Number.isInteger(x.end)&&x.start>=0&&x.end>x.start&&x.end<=86400&&bounded(x.focus)).slice(0,5).map(x=>({start:x.start,end:x.end,focus:bounded(x.focus,240),cue:Object.hasOwn(demands,x.cue)?x.cue:''}));
+ const sections=(Array.isArray(raw.sections)?raw.sections:[]).filter(x=>x&&Number.isInteger(x.start)&&Number.isInteger(x.end)&&x.start>=0&&x.end>x.start&&x.end<=86400&&bounded(x.focus)).slice(0,5).map(x=>({start:x.start,end:x.end,focus:bounded(x.focus,240),verified:x.verified===true,cue:Object.hasOwn(demands,x.cue)?x.cue:''}));
  const center=midi(raw.center);
  return {distribution,sections,artist:bounded(raw.artist,100),center:center!==null&&(!ordered||center>=lo&&center<=hi)?note(center):'',source:source==='gemini'?'gemini':source==='audio'?'audio':'manual',key:bounded(raw.key,40),low:ordered?note(lo):'',high:ordered?note(hi):'',tessituraLow:tess?note(tl):'',tessituraHigh:tess?note(th):'',summary:bounded(raw.summary,900),attention:bounded(raw.attention,300),demands:selected,limitations:bounded(raw.limitations,500)};
 }
@@ -165,7 +166,11 @@ function progressOf(x){
 const lengths=new Map([['JV_et_kRpLU',154]]);
 const seconds=n=>Number.isInteger(n)&&n>0&&n<=86400?n:0;
 const durationOf=x=>x.analysis?.source==='audio'?0:lengths.get(x.id)||seconds(x.duration);
+// Indícios de IA só orientam o plano depois da conferência de cada trecho.
 function sectionsFor(x){
+ return candidatesFor(x).filter(s=>x.analysis?.source!=='gemini'||s.verified===true);
+}
+function candidatesFor(x){
  if(legacy(x.analysis))return [];
  const limit=durationOf(x);
  return (x.analysis?.sections||[]).filter(s=>!limit||s.end<=limit);
@@ -180,7 +185,7 @@ function review(x){
  if(x.title&&x.title!=='Vídeo '+x.id&&words(a.artist).some(w=>!title.includes(w))){
   warnings.push('O intérprete sugerido pela IA não coincide com o título. Confira os créditos no vídeo.');
  }
- if(sectionsFor(x).length<a.sections.length)warnings.push('Omitimos marcações fora da duração de '+time(durationOf(x))+'.');
+ if(candidatesFor(x).length<a.sections.length)warnings.push('Omitimos marcações fora da duração de '+time(durationOf(x))+'.');
  return warnings.join(' ');
 }
 function timing(x){
@@ -360,14 +365,15 @@ async function analyze(id){
   if(!result.analysis)throw Error('Não foi possível analisar o vídeo.');
   const item=data.items.find(i=>i.id===id);if(!item)return;
   item.title=bounded(result.title,150)||item.title;
-  if(result.analysis.engine!==ENGINE)throw Error('O servidor não confirmou a versão do motor. O resultado anterior foi preservado.');
-  const next=normalize({...result.analysis,model:result.model},'gemini');
-  if(!eligible({...item,analysis:next})&&item.analysis){
+  if(result.analysis.engine!==VIDEO_PROTOCOL)throw Error('O servidor não confirmou a versão do motor. O resultado anterior foi preservado.');
+  const next=normalize({...result.analysis,engine:ENGINE,model:result.model},'gemini');
+  for(const s of next.sections)s.verified=false; // A IA não pode confirmar a própria hipótese.
+  if(!candidatesFor({...item,analysis:next}).length&&item.analysis){
    status='Sem evidência suficiente na nova consulta. Resultado anterior preservado.';return
   }
   const previous=structuredClone(item);archive(item);item.analysis=next;item.done=[];Object.assign(item,progressOf({}));
   if(!persist()){Object.assign(item,previous,{versions:previous.versions||[]});status='Armazenamento insuficiente. Resultado anterior preservado.';return}
-  view='overview';status=!eligible(item)?'Sem dados de canto suficientes para um plano específico.':'Indícios por trecho. Para medir notas, use a faixa vocal isolada.';
+  view='overview';status=!candidatesFor(item).length?'Sem dados de canto suficientes para um plano específico.':'Confira os indícios na aba Análise. Para medir notas, use a faixa vocal isolada.';
  }catch(err){status='Análise não concluída. '+failureMessage(err)}
  finally{busy=false;if(host?.querySelector('.am'))draw()}
 }
@@ -863,7 +869,7 @@ function draw(){
  const account=session()||window.AccessDevice?.known()?controls('disconnect','Sair neste aparelho'):'<p class="note">No primeiro acesso, entre pelo GitHub. Este aparelho pode lembrar o acesso até você sair ou apagar os dados.</p>';
  if(!x){
  let p=prefill?.formOnly?prefill:{};
- const visible=data.items.filter(i=>i.id!==demoId||i.analysis||i.practice.length||i.done.length);
+ const visible=data.items.filter(i=>i.id!==demoId||['manual','audio'].includes(i.analysis?.source)||i.practice.length||i.done.length);
  host.innerHTML=base+'<div class="card"><form data-am-form="add">'+input('link','Link do YouTube',p.link,'text','required inputmode="url" placeholder="Cole o link do vídeo" autocapitalize="none" spellcheck="false"')+'<small class="note" data-link-status aria-live="polite"></small><input type="hidden" name="songId" value="'+e(p.songId||'')+'"><button class="primary full" '+(busy?'disabled':'')+'>'+(busy?'Aguarde…':'Analisar')+'</button>'+notice+'</form><div data-ref '+(videoId(p.link)===refId?'':'hidden')+'>'+controls('reference','Abrir referência de Ressaca de Saudade','soft full')+'</div>'+account+'</div>'+textStatus()+audioForm()+controls('lab:hub','Treinos vocais','full')+(visible.length?'<h2>Minhas análises</h2>'+visible.map(i=>'<div class="card am-song"><div><b>'+e(i.title)+'</b><small>'+e(i.analysis?version(i.analysis):'Pendente de análise')+'</small></div><div class="actions">'+controls('open:'+i.id,'Abrir','primary')+controls('delete:'+i.id,'Remover')+'</div></div>').join(''):'')+'</section>';return;
  }
  if(busy&&attempt){host.innerHTML=base+'<div class="card"><h2>'+e(x.title)+'</h2>'+textStatus()+'</div></section>';host.querySelector('.am-status')?.scrollIntoView?.({block:'center'});return}
@@ -871,6 +877,9 @@ function draw(){
  if(lab){host.innerHTML=training(x);return}
  const warning=review(x),a=legacy(x.analysis)?null:evidence(x)||x.analysis,fit=warning?null:compatibility(a,profile),source=version(x.analysis);
  const ready=eligible(x)||!!preview;
+ const byLink=a?.source==='gemini',pending=byLink&&!ready&&candidatesFor(x).length>0;
+ const checkHint='A IA pode confundir fala, instrumentos e canto. Ouça o trecho e confirme apenas se ouvir a voz cantando com a característica indicada.';
+ const checkLink=controls('tab:analysis','Conferir trechos sugeridos','v-primary full');
  const tabs='<div class="v-tabs" role="group" aria-label="Sua música">'+[['overview','Resumo'],['analysis','Análise'],['train','Preparação']].map(([id,label])=>'<button type="button" data-am="tab:'+id+'" aria-pressed="'+(view===id)+'">'+(id==='train'?svg('play'):'')+label+'</button>').join('')+'</div>';
  let body='<section class="am detail"><div class="v-top">'+iconBtn('list','Minhas análises','back')+'<h1>Sua música</h1>'+iconBtn('catalog','Repertório','notes')+'</div>'+tabs+textStatus();
  if(warning)body+='<div class="am-status"><b>Confira antes de cantar</b><p>'+e(warning)+'</p><small>Confirme a versão da gravação antes de trabalhar o tom.</small></div>';
@@ -884,10 +893,10 @@ function draw(){
   body+='<article class="v-summary">'+(localItem(x)?'':'<a href="'+urlFor(x.id)+'" target="_blank" rel="noopener noreferrer" class="cover" aria-label="Abrir no YouTube"><img data-cover alt="" src="https://i.ytimg.com/vi/'+x.id+'/hqdefault.jpg" referrerpolicy="no-referrer">'+svg('play')+'</a>')+'<div class="v-inner"><h2>'+e(x.title)+'</h2><p class="muted">'+e(artist||'YouTube')+'</p>'+
     metrics([['Tom provável',keyLabel(a?.key)],['Mais grave',pt(midi(a?.low))],['Mais aguda',pt(midi(a?.high))]])+
     (spanOf(a)!==null?'<p>Extensão · '+spanOf(a)+' semitons</p>':'<small>Traço indica dado não identificado. Nenhuma transposição foi calculada.</small>')+
-    '<h3 class="aqua">'+svg('focus')+' Principal ponto de atenção</h3><p>'+e(a?.attention||'Sem informação suficiente sobre o canto.')+'</p><p class="muted">'+e(a?.summary)+'</p><div class="v-origin">'+e(source)+'<b>'+(refMode?'88% na origem':a?.source==='gemini'?'Por link':'')+'</b></div></div></article>';
+    '<h3 class="aqua">'+svg('focus')+' Principal ponto de atenção</h3><p>'+e(pending?checkHint:byLink?section(x)?.focus||'Nenhum trecho confirmado.':a?.attention||'Sem informação suficiente sobre o canto.')+'</p><p class="muted">'+e(byLink?'Hipótese da IA · '+(a.summary||'Sem dados'):a?.summary)+'</p><div class="v-origin">'+e(source)+'<b>'+(refMode?'88% na origem':a?.source==='gemini'?'Por link':'')+'</b></div></div></article>';
   if(ready)body+=links;
-  if(!ready&&!preview)body+=controls('basic','Treino sem IA','v-primary full');
-  body+=controls('tab:analysis','Ver análise detalhada','full soft')+compare+limits+refresh+versions(x);
+  if(!ready&&!preview)body+=(pending?checkLink:'')+controls('basic','Treino sem IA',pending?'full':'v-primary full');
+  body+=(pending?'':controls('tab:analysis','Ver análise detalhada','full soft'))+compare+limits+refresh+versions(x);
  }else if(view==='analysis'){
   const dist=a?.distribution||[],peak=dist.slice().sort((a,b)=>b.weight-a.weight)[0],center=midi(a?.center)||midi(peak?.pitch);
   const lo=midi(a?.low),hi=midi(a?.high);
@@ -895,11 +904,12 @@ function draw(){
   body+=measurements(a)+'<div><h2>Análise da música</h2><p class="muted">'+e(source)+(refMode?' · confiança indicada de 88%':'')+'</p></div><details open class="v-info"><summary>Notas e extensão</summary>'+
   metrics([['Mais grave',pt(lo)],['Mais aguda',pt(hi)],['Concentração',pt(center)]])+'<h3>Distribuição das notas</h3>'+bars+
   (lo===null||hi===null?'<p>Sem notas vocais identificadas para o teclado.</p>':'<h3>Notas no teclado</h3>'+keyboard(lo,hi,center,dist)+'<p class="hint" data-audition>Toque em uma tecla para ouvir.</p>')+'</details>';
-  body+='<div class="v-info"><h2>Trechos mais exigentes</h2>'+timing(x)+(sectionsFor(x).map(s=>a?.source==='audio'?'<p>'+time(s.start)+' a '+time(s.end)+' · '+e(s.focus)+'</p>':'<a class="v-segment" href="'+urlFor(x.id)+'&amp;t='+s.start+'s" target="_blank" rel="noopener noreferrer"><b>'+time(s.start)+' a '+time(s.end)+' ↗</b><span>'+e(s.focus)+'</span></a>').join('')||'<p>'+e(a?.attention||'Sem trechos identificados.')+'</p><small>Sem marcações de tempo confiáveis.</small>')+'</div>';
-  body+='<div class="v-info"><h2>Exigências vocais</h2><div class="pills">'+(a?.demands.map(k=>'<span>'+e(demands[k])+'</span>').join('')||'Sem dados')+'</div><p>Tessitura estimada · '+(a?.tessituraLow?pt(midi(a.tessituraLow))+' a '+pt(midi(a.tessituraHigh)):'não informada')+'</p></div>';
+  body+='<div class="v-info"><h2>'+(byLink?'Trechos sugeridos pela IA':'Trechos mais exigentes')+'</h2>'+(byLink?'<p>'+checkHint+'</p>':'')+timing(x)+(candidatesFor(x).map(s=>a?.source==='audio'?'<p>'+time(s.start)+' a '+time(s.end)+' · '+e(s.focus)+'</p>':'<a class="v-segment" href="'+urlFor(x.id)+'&amp;t='+s.start+'s" target="_blank" rel="noopener noreferrer"><b>'+time(s.start)+' a '+time(s.end)+' ↗</b><span>'+e(s.focus)+'</span></a>'+(byLink?controls('verify:'+a.sections.indexOf(s),s.verified?'Confirmado por mim · desfazer':'Confirmo o canto e a característica',s.verified?'full soft':'full'):'')).join('')||'<p>'+e(a?.attention||'Sem trechos identificados.')+'</p><small>Sem marcações de tempo confiáveis.</small>')+'</div>';
+  body+='<div class="v-info"><h2>Exigências vocais</h2><div class="pills">'+((byLink&&!ready?[]:a?.demands)?.map(k=>'<span>'+e(demands[k])+'</span>').join('')||'Sem dados')+'</div><p>Tessitura estimada · '+(a?.tessituraLow?pt(midi(a.tessituraLow))+' a '+pt(midi(a.tessituraHigh)):'não informada')+'</p></div>';
   body+='<div class="v-info"><h2>Compatibilidade com sua voz</h2><p>'+ (hasRange()?'Região confortável de '+pt(midi(profile.low))+' a '+pt(midi(profile.high))+'.':'Cadastre sua região confortável em Minha Voz para comparar.')+'</p>'+(fit?.outside?'<p>Nenhum ajuste de até 6 semitons acomoda toda a extensão na sua região.</p>':fit?'<b>'+(fit.shift===0?'Experimente manter o tom':(fit.shift>0?'Suba ':'Baixe ')+Math.abs(fit.shift)+(Math.abs(fit.shift)===1?' semitom':' semitons'))+'</b><p class="hint">'+(fit.outside?'Ainda há notas fora da região cadastrada.':'Confira o conforto no refrão antes de decidir.')+'</p>':'')+'</div>'+(ready?links:'')+compare+limits+refresh+versions(x);
  }else if(!ready){
-  body+='<div class="card"><h2>Sem dados de canto suficientes</h2><p>Use áudio autorizado ou dados manuais na aba Análise.</p>'+controls('tab:analysis','Ver análise','full')+controls('basic','Treino geral sem análise','full')+compare+'</div>';
+  if(pending)body+='<div class="card"><h2>Confira o canto antes de treinar</h2><p>'+checkHint+'</p>'+checkLink+controls('basic','Treino geral sem análise','full')+'</div>';
+  else body+='<div class="card"><h2>Sem dados de canto suficientes</h2><p>Use áudio autorizado ou dados manuais na aba Análise.</p>'+controls('tab:analysis','Ver análise','full')+controls('basic','Treino geral sem análise','full')+compare+'</div>';
  }else{
   const top=route(x),total=top.filter(i=>x.done.includes(i.id)).length;
   const duration=n=>time(Math.round(top.reduce((sum,it)=>sum+score(it,a,n).duration,0)));
@@ -1083,7 +1093,7 @@ async function submit(form){
   }else if(songId&&!item.songId)item.songId=songId;
   if(!persist()){setStatus('Não foi possível salvar. Verifique o armazenamento do aparelho.');return}
   prefill=null;selected=id;view='overview';
-  if(item.analysis&&!legacy(item.analysis)&&(item.analysis.source!=='gemini'||eligible(item))){setStatus('Resultado salvo neste aparelho. Nenhuma nova consulta.');return}
+  if(item.analysis&&!legacy(item.analysis)&&(item.analysis.source!=='gemini'||candidatesFor(item).length)){setStatus('Resultado salvo neste aparelho. Nenhuma nova consulta.');return}
   return analyze(id);
  }
  if(!x||preview||lab)return;
@@ -1162,6 +1172,18 @@ function click(cmd){
  if(action==='delete'){if(confirm('Remover somente esta análise? A música do repertório será preservada.')){data.items=data.items.filter(i=>i.id!==arg);persist();draw()}return}
  if(!x)return;
  switch(action){
+ case 'verify':{
+  const s=x.analysis?.sections?.[+arg];
+  if(preview||x.analysis?.source!=='gemini'||!s||!candidatesFor(x).includes(s))break;
+  const old=x.segment;
+  s.verified=!s.verified;
+  if(section(x))x.segment=x.analysis.sections.indexOf(section(x));
+  if(!persist()){
+   s.verified=!s.verified;x.segment=old;setStatus('Sem espaço para salvar a confirmação.');break;
+  }
+  setStatus(s.verified?'Trecho confirmado. A preparação usa apenas os trechos que você conferiu.':'Confirmação removida.');
+  break
+ }
  case 'section':
   if(sectionsFor(x).includes(x.analysis?.sections?.[+arg])&&section(x)!==x.analysis.sections[+arg]){
    const oldThird=route(x)[2];x.segment=+arg;x.applied=false;
